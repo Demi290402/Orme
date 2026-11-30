@@ -1,31 +1,56 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Plus, FileText, Search, Calendar, MapPin, User as UserIcon, Filter, X, Settings, RotateCw, AlertTriangle, ChevronDown } from 'lucide-react';
 import { getVerbali, calculateScoutYear, formatScoutYear } from '@/lib/verbali';
-import { getUser, getCachedCurrentUser } from '@/lib/data';
+import { getUser, getCachedCurrentUser, checkAuthSession, refreshSessionAndUser, logoutUser } from '@/lib/data';
 import { Verbale, User } from '@/types';
 import { cn } from '@/lib/utils';
 
 export default function VerbaliList() {
+    const navigate = useNavigate();
     const [verbali, setVerbali] = useState<Verbale[]>([]);
     const [currentUser, setCurrentUser] = useState<User | null>(() => getCachedCurrentUser());
     const [searchTerm, setSearchTerm] = useState('');
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    const [isSessionExpired, setIsSessionExpired] = useState(false);
     const [selectedYear, setSelectedYear] = useState<string>('all');
     const [selectedMonth, setSelectedMonth] = useState<string>('all');
     const [hasOspite, setHasOspite] = useState<string>('all');
     const [showFilters, setShowFilters] = useState(false);
     const [expandedYears, setExpandedYears] = useState<Record<number, boolean>>({});
 
-    const loadData = async () => {
+    const loadData = async (forceRefresh = false) => {
         try {
+            if (forceRefresh) {
+                setRefreshing(true);
+                const refreshResult = await refreshSessionAndUser();
+                if (refreshResult.isExpired) {
+                    setIsSessionExpired(true);
+                    setRefreshing(false);
+                    return;
+                }
+                setIsSessionExpired(false);
+                if (refreshResult.user) setCurrentUser(refreshResult.user);
+                const data = await getVerbali(true);
+                setVerbali(data);
+                return;
+            }
+
+            // Normal initial load: check if session is expired
+            const authStatus = await checkAuthSession();
+            if (authStatus.isExpired) {
+                setIsSessionExpired(true);
+            } else {
+                setIsSessionExpired(false);
+            }
+
             const dataPromise = Promise.all([
                 getUser().catch(() => null),
                 getVerbali().catch(() => [])
             ]);
             const timeoutPromise = new Promise<[User | null, Verbale[]]>((resolve) =>
-                setTimeout(() => resolve([null, []]), 6000)
+                setTimeout(() => resolve([null, []]), 7000)
             );
             const [u, data] = await Promise.race([dataPromise, timeoutPromise]);
             if (u) setCurrentUser(u);
@@ -35,11 +60,17 @@ export default function VerbaliList() {
                 setVerbali(data);
             }
         } catch (err) {
-            console.error(err);
+            console.error('VerbaliList loadData error:', err);
         } finally {
             setLoading(false);
             setRefreshing(false);
         }
+    };
+
+    const handleReLogin = async () => {
+        const email = currentUser?.email || '';
+        await logoutUser();
+        navigate('/login?redirect=/verbali&expired=true', { state: { email, expired: true } });
     };
 
     useEffect(() => {
@@ -179,10 +210,10 @@ export default function VerbaliList() {
 
                         <div className="flex items-center gap-1.5 shrink-0 flex-wrap sm:flex-nowrap">
                             <button
-                                onClick={() => { setRefreshing(true); loadData(); }}
+                                onClick={() => loadData(true)}
                                 disabled={refreshing || loading}
                                 className="min-w-[44px] min-h-[44px] bg-white dark:bg-gray-800 p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-all flex items-center justify-center outline-none"
-                                title="Ricarica elenco verbali"
+                                title="Ricarica elenco verbali (forza aggiornamento)"
                             >
                                 <RotateCw size={18} className={cn(refreshing ? "animate-spin text-scout-green" : "")} />
                             </button>
@@ -295,6 +326,49 @@ export default function VerbaliList() {
                     <div className="p-12 text-center text-gray-500 bg-white dark:bg-gray-800 rounded-2xl border border-dashed border-gray-200 dark:border-gray-700">
                         Caricamento verbali...
                     </div>
+                ) : isSessionExpired ? (
+                    <div className="p-8 md:p-12 text-center bg-white dark:bg-gray-800 rounded-3xl border-2 border-amber-300 dark:border-amber-700/80 shadow-md space-y-5 animate-in fade-in duration-200">
+                        <div className="w-16 h-16 bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 rounded-2xl flex items-center justify-center mx-auto shadow-inner">
+                            <AlertTriangle size={36} />
+                        </div>
+                        <div className="max-w-md mx-auto space-y-2">
+                            <h3 className="text-xl font-bold text-gray-900 dark:text-white">
+                                Sessione scaduta su questo dispositivo
+                            </h3>
+                            <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                                Questo dispositivo è rimasto inattivo per un periodo prolungato e la chiave di accesso a Supabase è scaduta. I dati del tuo profilo sono memorizzati localmente, ma è necessario rinnovare l'accesso per visualizzare e sincronizzare i verbali riservati della Comunità Capi.
+                            </p>
+                            {currentUser && (
+                                <div className="text-xs text-gray-600 dark:text-gray-300 bg-amber-50/70 dark:bg-amber-950/40 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800/60 space-y-1.5 text-left font-mono">
+                                    <div className="flex justify-between">
+                                        <span className="text-gray-400 dark:text-gray-500 font-sans">Account:</span>
+                                        <span className="font-bold text-gray-800 dark:text-gray-200">{currentUser.email}</span>
+                                    </div>
+                                    <div className="flex justify-between">
+                                        <span className="text-gray-400 dark:text-gray-500 font-sans">Gruppo scout:</span>
+                                        <span className="font-bold text-gray-800 dark:text-gray-200">{currentUser.groupName || 'Non impostato'}</span>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                        <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2 max-w-sm mx-auto">
+                            <button
+                                onClick={handleReLogin}
+                                className="w-full sm:w-auto px-5 py-3 bg-scout-green hover:bg-scout-green-dark text-white text-xs font-bold rounded-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2"
+                            >
+                                <RotateCw size={15} />
+                                <span>Riaccedi con le tue credenziali</span>
+                            </button>
+                            <button
+                                onClick={() => loadData(true)}
+                                disabled={refreshing}
+                                className="w-full sm:w-auto px-4 py-3 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2"
+                            >
+                                <RotateCw size={15} className={cn(refreshing && "animate-spin")} />
+                                <span>Riprova sincronizzazione</span>
+                            </button>
+                        </div>
+                    </div>
                 ) : sortedYears.length === 0 ? (
                     <div className="p-8 md:p-12 text-center bg-white dark:bg-gray-800 rounded-2xl border border-dashed border-gray-200 dark:border-gray-700 space-y-4">
                         <div className="max-w-md mx-auto space-y-2">
@@ -312,17 +386,26 @@ export default function VerbaliList() {
                                         <span className="font-semibold text-gray-700 dark:text-gray-300">{currentUser.groupName || 'Non impostato'}</span>
                                     </div>
                                     <p className="text-[11px] text-gray-400 pt-1">
-                                        Nota: Se hai salvato dei verbali da telefono con un account o un gruppo scout diverso, assicurati di effettuare l'accesso con lo stesso account o imposta il gruppo corretto.
+                                        Nota: Se hai salvato dei verbali da telefono o PC con questo account, premi "Ricarica Elenco" per forzare la sincronizzazione dal server. Se non appaiono, prova a ricollegare l'account.
                                     </p>
                                 </div>
                             )}
                         </div>
-                        <div className="flex justify-center gap-3 pt-2">
+                        <div className="flex flex-wrap justify-center gap-3 pt-2">
                             <button
-                                onClick={() => { setRefreshing(true); loadData(); }}
-                                className="px-4 py-2 text-xs font-bold text-scout-green bg-green-50 dark:bg-green-950/40 rounded-xl hover:bg-green-100 dark:hover:bg-green-900/50 transition-colors border border-green-200 dark:border-green-800/50"
+                                onClick={() => loadData(true)}
+                                disabled={refreshing}
+                                className="px-4 py-2 text-xs font-bold text-scout-green bg-green-50 dark:bg-green-950/40 rounded-xl hover:bg-green-100 dark:hover:bg-green-900/50 transition-colors border border-green-200 dark:border-green-800/50 flex items-center gap-1.5"
                             >
-                                {refreshing ? 'Aggiornamento...' : 'Ricarica Elenco'}
+                                <RotateCw size={14} className={cn(refreshing && "animate-spin")} />
+                                <span>{refreshing ? 'Sincronizzazione...' : 'Ricarica Elenco'}</span>
+                            </button>
+                            <button
+                                onClick={handleReLogin}
+                                className="px-4 py-2 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors border border-amber-200 dark:border-amber-800/50"
+                                title="Se i verbali non appaiono dopo molto tempo, rinnova la sessione di accesso"
+                            >
+                                Ricollega Account
                             </button>
                             <Link
                                 to="/profile"

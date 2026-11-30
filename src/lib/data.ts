@@ -259,6 +259,134 @@ export function getCachedCurrentUser(): User | null {
     return null;
 }
 
+/**
+ * Ensures a fresh Supabase auth session. Automatically refreshes access tokens
+ * if expired or expiring soon, avoiding silent RLS failures on inactive devices (e.g. tablets).
+ */
+export async function ensureFreshAuthSession(force = false): Promise<{ valid: boolean; user: any | null; isExpired: boolean }> {
+    if (!isOnline()) {
+        const cached = getCachedCurrentUser();
+        return { valid: !!cached, user: null, isExpired: false };
+    }
+
+    try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        let session = sessionData?.session;
+
+        // Check if token is expired or expiring in under 60 seconds
+        const isExpiringSoon = session?.expires_at ? (session.expires_at * 1000 < Date.now() + 60000) : false;
+
+        if (force || !session || isExpiringSoon) {
+            try {
+                const { data: refreshData, error: refreshErr } = await supabase.auth.refreshSession();
+                if (!refreshErr && refreshData?.session) {
+                    session = refreshData.session;
+                } else if (refreshErr) {
+                    console.warn('ensureFreshAuthSession: refreshSession returned error:', refreshErr.message);
+                }
+            } catch (refErr) {
+                console.warn('ensureFreshAuthSession: exception during refreshSession:', refErr);
+            }
+        }
+
+        if (session?.user) {
+            return { valid: true, user: session.user, isExpired: false };
+        }
+
+        // Direct getUser fallback check
+        try {
+            const { data: userData, error: userErr } = await supabase.auth.getUser();
+            if (!userErr && userData?.user) {
+                return { valid: true, user: userData.user, isExpired: false };
+            }
+        } catch {
+            // ignore
+        }
+
+        const hasCached = !!getCachedData('currentUser');
+        return { valid: false, user: null, isExpired: hasCached };
+    } catch (e) {
+        console.warn('ensureFreshAuthSession error:', e);
+        const hasCached = !!getCachedData('currentUser');
+        return { valid: false, user: null, isExpired: hasCached };
+    }
+}
+
+/**
+ * Checks the full auth session status.
+ * If user has a local cached profile but Supabase auth token is completely dead and unrefreshable,
+ * flags isExpired = true to prevent "zombie" logged-in states.
+ */
+export async function checkAuthSession(): Promise<{
+    isAuthenticated: boolean;
+    isExpired: boolean;
+    isOffline: boolean;
+    user: User | null;
+}> {
+    if (!isOnline()) {
+        const cached = getCachedCurrentUser();
+        return {
+            isAuthenticated: !!cached,
+            isExpired: false,
+            isOffline: true,
+            user: cached
+        };
+    }
+
+    const { valid, user, isExpired } = await ensureFreshAuthSession();
+
+    if (valid && user) {
+        try {
+            const currentUser = await getUser(undefined, false);
+            return {
+                isAuthenticated: true,
+                isExpired: false,
+                isOffline: false,
+                user: currentUser
+            };
+        } catch {
+            return {
+                isAuthenticated: true,
+                isExpired: false,
+                isOffline: false,
+                user: getCachedCurrentUser()
+            };
+        }
+    }
+
+    return {
+        isAuthenticated: false,
+        isExpired,
+        isOffline: false,
+        user: getCachedCurrentUser()
+    };
+}
+
+/**
+ * Forcefully refreshes the session token and reloads the current user profile,
+ * bypassing both in-memory and local caches.
+ */
+export async function refreshSessionAndUser(): Promise<{
+    success: boolean;
+    isExpired: boolean;
+    user: User | null;
+}> {
+    invalidateCurrentUserCache();
+    const { valid, isExpired } = await ensureFreshAuthSession(true);
+
+    if (valid) {
+        try {
+            const user = await getUser(undefined, true);
+            return { success: true, isExpired: false, user };
+        } catch (e) {
+            console.error('refreshSessionAndUser: error loading user after refresh:', e);
+            return { success: false, isExpired: false, user: getCachedCurrentUser() };
+        }
+    }
+
+    return { success: false, isExpired, user: getCachedCurrentUser() };
+}
+
 export async function logoutUser() {
     invalidateCurrentUserCache();
     await supabase.auth.signOut();
@@ -280,7 +408,7 @@ export async function deleteUserProfile(): Promise<void> {
     await supabase.auth.signOut();
 }
 
-export async function getUser(id?: string): Promise<User> {
+export async function getUser(id?: string, forceRefresh = false): Promise<User> {
     try {
         if (id) {
             if (!isOnline()) {
@@ -300,8 +428,13 @@ export async function getUser(id?: string): Promise<User> {
             return mapSupabaseUserToUser(data);
         }
 
-        // Return immediately if in-memory cache is fresh
-        if (memoryCurrentUser && (Date.now() - memoryCurrentUser.timestamp < CURRENT_USER_TTL_MS)) {
+        if (forceRefresh) {
+            memoryCurrentUser = null;
+            inFlightCurrentUserPromise = null;
+        }
+
+        // Return immediately if in-memory cache is fresh and not forcing refresh
+        if (!forceRefresh && memoryCurrentUser && (Date.now() - memoryCurrentUser.timestamp < CURRENT_USER_TTL_MS)) {
             return memoryCurrentUser.user;
         }
 
@@ -323,23 +456,40 @@ export async function getUser(id?: string): Promise<User> {
                     throw new Error('No user logged in (offline)');
                 }
 
-                // Race auth.getUser against a 3.5s timeout; fallback to auth.getSession() if it hangs or fails
-                const authPromise = supabase.auth.getUser();
-                const timeoutPromise = new Promise<any>((_, reject) =>
-                    setTimeout(() => reject(new Error('supabase.auth.getUser timed out')), 3500)
-                );
+                // Ensure fresh session and obtain authenticated user
+                const sessionCheck = await ensureFreshAuthSession(forceRefresh);
+                let authUser: any = sessionCheck.user;
 
-                let authUser: any = null;
-                try {
-                    const res = await Promise.race([authPromise, timeoutPromise]);
-                    authUser = res?.data?.user;
-                } catch (authErr) {
-                    console.warn('supabase.auth.getUser slow or timed out, trying auth.getSession():', authErr);
+                if (!authUser) {
+                    // Race auth.getUser against a 3.5s timeout; fallback to auth.getSession() if it hangs or fails
+                    const authPromise = supabase.auth.getUser();
+                    const timeoutPromise = new Promise<any>((_, reject) =>
+                        setTimeout(() => reject(new Error('supabase.auth.getUser timed out')), 3500)
+                    );
+
                     try {
-                        const { data: sessionData } = await supabase.auth.getSession();
-                        authUser = sessionData?.session?.user;
-                    } catch (sessionErr) {
-                        console.warn('supabase.auth.getSession also failed:', sessionErr);
+                        const res = await Promise.race([authPromise, timeoutPromise]);
+                        authUser = res?.data?.user;
+                    } catch (authErr) {
+                        console.warn('supabase.auth.getUser slow or timed out, trying auth.getSession():', authErr);
+                        try {
+                            const { data: sessionData } = await supabase.auth.getSession();
+                            authUser = sessionData?.session?.user;
+                        } catch (sessionErr) {
+                            console.warn('supabase.auth.getSession also failed:', sessionErr);
+                        }
+                    }
+                }
+
+                if (!authUser) {
+                    // Try one last explicit refreshSession
+                    try {
+                        const { data: refreshData, error: refreshErr } = await supabase.auth.refreshSession();
+                        if (!refreshErr && refreshData?.session?.user) {
+                            authUser = refreshData.session.user;
+                        }
+                    } catch (e) {
+                        console.warn('Final refreshSession attempt failed:', e);
                     }
                 }
 

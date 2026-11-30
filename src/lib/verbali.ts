@@ -1,13 +1,21 @@
 import { formatTimeHHMM } from './utils';
 import { supabase } from './supabase';
 import { Verbale, MembroCoCa } from '@/types';
-import { getUser } from './data';
+import { getUser, ensureFreshAuthSession } from './data';
+import { isOnline, getCachedData, setCachedData } from './offline';
 import { syncVerbaleEventi } from './calendario';
 
-export async function getVerbali(): Promise<Verbale[]> {
+export async function getVerbali(forceRefresh = false): Promise<Verbale[]> {
+    let cacheKey = 'verbali_default';
     try {
-        const currentUser = await getUser().catch(() => null);
-        if (!currentUser) return [];
+        if (isOnline()) {
+            await ensureFreshAuthSession(forceRefresh);
+        }
+
+        const currentUser = await getUser(undefined, forceRefresh).catch(() => null);
+        if (!currentUser) {
+            return !isOnline() ? (getCachedData<Verbale[]>(cacheKey) || []) : [];
+        }
         // Only block if explicitly pending or exited
         if (currentUser.membershipStatus === 'in_attesa' || currentUser.membershipStatus === 'uscito') {
             return [];
@@ -15,6 +23,14 @@ export async function getVerbali(): Promise<Verbale[]> {
 
         const userGroupId = currentUser.groupId ? String(currentUser.groupId).trim() : '';
         const userGroupName = currentUser.groupName ? String(currentUser.groupName).trim() : '';
+        cacheKey = `verbali_${userGroupId || userGroupName || currentUser.id || 'default'}`;
+
+        if (!isOnline()) {
+            const cached = getCachedData<Verbale[]>(cacheKey);
+            if (cached && Array.isArray(cached)) return cached;
+            return [];
+        }
+
         let verbaliData: any[] = [];
 
         let query = supabase.from('verbali').select('*');
@@ -101,13 +117,19 @@ export async function getVerbali(): Promise<Verbale[]> {
             }
         }
 
-        return verbaliData.map(v => {
+        const mappedList = verbaliData.map(v => {
             const verbale = mapSupabaseVerbaleToVerbale(v);
             verbale.createdByName = usersMap.get(v.created_by) || '';
             return verbale;
         });
+
+        // Cache in localStorage for offline availability & instant display
+        setCachedData(cacheKey, mappedList);
+        return mappedList;
     } catch (error) {
         console.error('Error fetching verbali:', error);
+        const cached = getCachedData<Verbale[]>(cacheKey);
+        if (cached && Array.isArray(cached)) return cached;
         return [];
     }
 }

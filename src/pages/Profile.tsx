@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Camera, MapPin, Award, Trophy, Edit2, X, Save, Download, CheckCircle, AlertCircle, Trash2, Settings, Crown, Clock, Compass, CheckCircle2 } from 'lucide-react';
-import { getUser, updateUser, logoutUser, deleteUserProfile, getGruppiScout, transferUserGroup, GruppoScout } from '@/lib/data';
+import { getUser, updateUser, logoutUser, deleteUserProfile, getGruppiScout, transferUserGroup, GruppoScout, checkAuthSession } from '@/lib/data';
 import { getLevelInfo, BADGES } from '@/lib/gamification';
 import { User } from '@/types';
 import { useNavigate } from 'react-router-dom';
@@ -39,6 +39,7 @@ function validateGroupField(val: string, label: string): string {
 export default function Profile() {
     const [user, setUser] = useState<User | null>(null);
     const [isEditing, setIsEditing] = useState(false);
+    const [sessionExpired, setSessionExpired] = useState(false);
     const navigate = useNavigate();
     const [selectedBadge, setSelectedBadge] = useState<any>(null);
     const [editErrors, setEditErrors] = useState<Record<string, string>>({});
@@ -63,6 +64,8 @@ export default function Profile() {
     useEffect(() => {
         const loadData = async () => {
             try {
+                const authStatus = await checkAuthSession();
+                setSessionExpired(authStatus.isExpired);
                 const currentUser = await getUser();
                 setUser(currentUser);
                 setEditForm({
@@ -403,6 +406,31 @@ export default function Profile() {
                             </button>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {/* Session Expired Banner */}
+            {sessionExpired && (
+                <div className="mb-4 p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/80 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-amber-900 dark:text-amber-200 shadow-sm animate-in fade-in duration-200">
+                    <div className="flex items-start gap-2.5 text-xs">
+                        <AlertCircle size={20} className="shrink-0 text-amber-600 dark:text-amber-400 mt-0.5 sm:mt-0" />
+                        <div>
+                            <p className="font-bold">Sessione di accesso scaduta su questo dispositivo</p>
+                            <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
+                                I dati visibili sono salvati nella memoria locale. Per sincronizzare verbali, calendario e salvare modifiche, rinnova l'accesso.
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        onClick={async () => {
+                            const email = user?.email || '';
+                            await logoutUser();
+                            navigate('/login?expired=true', { state: { email, expired: true } });
+                        }}
+                        className="shrink-0 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors self-end sm:self-auto"
+                    >
+                        Riaccedi ora
+                    </button>
                 </div>
             )}
 
