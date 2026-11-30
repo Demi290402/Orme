@@ -134,11 +134,11 @@ export default function Inventario() {
     const [errorMessage, setErrorMessage] = useState('');
 
     // Fetch initial data
-    const loadData = async () => {
+    const loadData = async (forceRefresh = false) => {
         setLoading(true);
         try {
-            const fetchedLuoghi = await getInventarioLuoghi();
-            const fetchedAttrezzi = await getInventarioAttrezzi();
+            const fetchedLuoghi = await getInventarioLuoghi(forceRefresh);
+            const fetchedAttrezzi = await getInventarioAttrezzi(forceRefresh);
             setLuoghi(fetchedLuoghi);
             setAttrezzi(fetchedAttrezzi);
 
@@ -485,6 +485,14 @@ export default function Inventario() {
                 </div>
                 
                 <div className="flex gap-2 w-full md:w-auto">
+                    <button
+                        onClick={() => loadData(true)}
+                        disabled={loading}
+                        className="px-3.5 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-all cursor-pointer"
+                        title="Ricarica inventario (forza aggiornamento)"
+                    >
+                        <RefreshCw size={16} className={cn(loading && "animate-spin text-scout-green")} />
+                    </button>
                     {activeTab === 'luoghi' ? (
                         <button
                             onClick={() => {

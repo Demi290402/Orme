@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, ChevronLeft, ChevronRight, Calendar, CalendarDays, CalendarRange, X, Pencil, Trash2, Save, MapPin, Clock, Download, Upload } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar, CalendarDays, CalendarRange, X, Pencil, Trash2, Save, MapPin, Clock, Download, Upload, RotateCw } from 'lucide-react';
 import { getEventi, saveEvento, deleteEvento, EventoCalendario, getColorByBranca, BRANCA_COLORS } from '@/lib/calendario';
 import { exportSingleEventoIcs } from '@/lib/ical';
 import ExportCalendarModal from '@/components/Calendar/ExportCalendarModal';
@@ -352,9 +352,9 @@ export default function Calendario() {
     const [editingEvento, setEditingEvento] = useState<EventoCalendario | undefined>();
     const [formInitial, setFormInitial] = useState<Partial<EventoCalendario>>({});
 
-    const reload = useCallback(() => {
+    const reload = useCallback((forceRefresh = false) => {
         setLoading(true);
-        getEventi().then(e => { setEventi(e); setLoading(false); });
+        getEventi(forceRefresh).then(e => { setEventi(e); setLoading(false); });
     }, []);
 
     useEffect(() => { reload(); }, [reload]);
@@ -581,6 +581,14 @@ export default function Calendario() {
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Riunioni, eventi e impegni del gruppo</p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                        onClick={() => reload(true)}
+                        disabled={loading}
+                        className="bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 p-2.5 rounded-xl font-bold flex items-center justify-center hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors shadow-sm cursor-pointer"
+                        title="Ricarica calendario (forza aggiornamento)"
+                    >
+                        <RotateCw size={15} className={cn(loading && "animate-spin text-scout-green")} />
+                    </button>
                     <button
                         onClick={() => setShowImportModal(true)}
                         className="bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 px-3.5 py-2 rounded-xl font-bold flex items-center gap-1.5 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors shadow-sm text-xs sm:text-sm"

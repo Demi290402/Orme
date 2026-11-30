@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     ChevronLeft, Plus, Trash2, Wallet,
-    TrendingUp, TrendingDown, Calendar, Tag, Info, X, Search
+    TrendingUp, TrendingDown, Calendar, Tag, Info, X, Search, RotateCw
 } from 'lucide-react';
 import { getMovimenti, addMovimento, updateMovimento, deleteMovimento } from '@/lib/bilancio';
 import { BilancioMovimento, BrancaType } from '@/types';
@@ -44,11 +44,11 @@ export default function Bilancio() {
         loadData();
     }, []);
 
-    const loadData = async () => {
+    const loadData = async (forceRefresh = false) => {
         setLoading(true);
         setError('');
         try {
-            const data = await getMovimenti();
+            const data = await getMovimenti(forceRefresh);
             setMovimenti(data);
         } catch (err) {
             setError('Impossibile caricare i dati del bilancio. Riprova più tardi.');
@@ -223,14 +223,24 @@ export default function Bilancio() {
     return (
         <div className="space-y-6 pb-24 animate-in fade-in duration-300">
             {/* Header */}
-            <div className="flex items-center gap-3">
-                <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors">
-                    <ChevronLeft size={24} className="dark:text-white" />
-                </button>
-                <div>
-                    <h1 className="text-2xl font-black text-gray-900 dark:text-white">Patrimonio e Bilancio</h1>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">Tracciamento logico del bilancio del gruppo e delle branche</p>
+            <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                    <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors">
+                        <ChevronLeft size={24} className="dark:text-white" />
+                    </button>
+                    <div>
+                        <h1 className="text-2xl font-black text-gray-900 dark:text-white">Patrimonio e Bilancio</h1>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">Tracciamento logico del bilancio del gruppo e delle branche</p>
+                    </div>
                 </div>
+                <button
+                    onClick={() => loadData(true)}
+                    disabled={loading}
+                    className="p-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-xl font-bold flex items-center justify-center hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors shadow-sm cursor-pointer"
+                    title="Ricarica bilancio (forza aggiornamento)"
+                >
+                    <RotateCw size={16} className={cn(loading && "animate-spin text-scout-green")} />
+                </button>
             </div>
 
             {/* DISCLAIMER BANNER (MESSAGGIO DI NON UFFICIALITÀ) */}

@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import { ListaAttesa, ImpostazioniIscrizione, FormBlock, FormQuestion } from '@/types';
-import { getUser } from './data';
+import { getUser, ensureFreshAuthSession } from './data';
 import { isOnline, getCachedData, setCachedData, enqueueOfflineWrite } from './offline';
 import { dispatchGroupNotification } from './notifications';
 
@@ -139,31 +139,49 @@ export function getClasseAttuale(item: {
 
 /**
  * Recupera tutti gli iscritti in lista d'attesa associati al gruppo dell'utente corrente.
+ * Supporta sia ID numerico che nome del gruppo scout con ripristino automatico della sessione.
  */
-export async function getListaAttesa(): Promise<ListaAttesa[]> {
-    const cacheKey = 'lista_attesa';
-    if (!isOnline()) {
-        const cached = getCachedData<any[]>(cacheKey);
-        if (cached) return cached.map(mapDbRowToListaAttesa);
-        return [];
-    }
+export async function getListaAttesa(forceRefresh = false): Promise<ListaAttesa[]> {
+    let cacheKey = 'lista_attesa';
     try {
-        const currentUser = await getUser();
-        if (!currentUser.groupId) return [];
+        if (isOnline()) {
+            await ensureFreshAuthSession(forceRefresh);
+        }
 
-        const { data, error } = await supabase
-            .from('lista_attesa')
-            .select('*')
-            .eq('group_id', currentUser.groupId)
+        const currentUser = await getUser(undefined, forceRefresh);
+        const userGroupId = currentUser.groupId ? String(currentUser.groupId).trim() : '';
+        const userGroupName = currentUser.groupName ? String(currentUser.groupName).trim() : '';
+
+        if (!userGroupId && !userGroupName) return [];
+
+        cacheKey = `lista_attesa_${userGroupId || userGroupName}`;
+
+        if (!isOnline()) {
+            const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('lista_attesa');
+            if (cached) return cached.map(mapDbRowToListaAttesa);
+            return [];
+        }
+
+        let query = supabase.from('lista_attesa').select('*');
+        const orClauses: string[] = [];
+        if (userGroupId) orClauses.push(`group_id.eq.${userGroupId}`);
+        if (userGroupName && userGroupName !== userGroupId) orClauses.push(`group_id.eq.${userGroupName}`);
+
+        if (orClauses.length > 0) {
+            query = query.or(orClauses.join(','));
+        }
+
+        const { data, error } = await query
             .order('data_iscrizione', { ascending: true })
             .order('created_at', { ascending: true });
 
         if (error) throw error;
         setCachedData(cacheKey, data);
+        setCachedData('lista_attesa', data);
         return (data || []).map(mapDbRowToListaAttesa);
     } catch (error) {
         console.error("Errore nel recupero della lista d'attesa:", error);
-        const cached = getCachedData<any[]>(cacheKey);
+        const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('lista_attesa');
         if (cached) return cached.map(mapDbRowToListaAttesa);
         return [];
     }

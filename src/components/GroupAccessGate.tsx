@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { ShieldAlert, Clock, KeyRound, CheckCircle2, AlertCircle, ArrowRight, Compass, RefreshCw, Search } from 'lucide-react';
-import { getUser, getCachedCurrentUser, submitGroupPin, transferUserGroup, getGruppiScout, GruppoScout } from '@/lib/data';
+import { getUser, getCachedCurrentUser, submitGroupPin, transferUserGroup, getGruppiScout, GruppoScout, checkAuthSession, logoutUser } from '@/lib/data';
+import { isOnline } from '@/lib/offline';
 import { User } from '@/types';
 
 interface GroupAccessGateProps {
@@ -12,6 +13,7 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
     const navigate = useNavigate();
     const [user, setUser] = useState<User | null>(() => getCachedCurrentUser());
     const [loading, setLoading] = useState(() => !getCachedCurrentUser());
+    const [isSessionExpired, setIsSessionExpired] = useState(false);
     const [pinInput, setPinInput] = useState('');
     const [pinLoading, setPinLoading] = useState(false);
     const [pinError, setPinError] = useState('');
@@ -28,9 +30,20 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
 
     const refreshUser = async () => {
         try {
+            if (isOnline()) {
+                const authStatus = await checkAuthSession();
+                if (authStatus.isExpired) {
+                    setIsSessionExpired(true);
+                    setLoading(false);
+                    return;
+                }
+            }
             const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000));
             const u = await Promise.race([getUser(), timeoutPromise]);
-            if (u) setUser(u);
+            if (u) {
+                setUser(u);
+                setIsSessionExpired(false);
+            }
         } catch (e) {
             // keep existing user
         } finally {
@@ -103,6 +116,56 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
             <div className="min-h-[60vh] flex flex-col items-center justify-center p-6 text-center">
                 <div className="w-10 h-10 border-4 border-scout-green border-t-transparent rounded-full animate-spin mb-4" />
                 <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Verifica accessi Comunità Capi...</p>
+            </div>
+        );
+    }
+
+    if (isSessionExpired) {
+        return (
+            <div className="max-w-xl mx-auto px-4 py-8 md:py-16">
+                <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 md:p-8 shadow-xl border-2 border-amber-300 dark:border-amber-700/80 text-center space-y-6 animate-in fade-in zoom-in-95 duration-200">
+                    <div className="w-16 h-16 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-2xl mx-auto flex items-center justify-center">
+                        <ShieldAlert size={36} />
+                    </div>
+
+                    <div className="space-y-2">
+                        <h2 className="text-xl md:text-2xl font-black text-gray-900 dark:text-white">
+                            Sessione Comunità Capi scaduta
+                        </h2>
+                        <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+                            Questo dispositivo è rimasto inattivo per un periodo prolungato e la chiave di accesso riservata è scaduta. Per proteggere la privacy della Comunità Capi (verbali, lista d'attesa, storico, calendario e cassa), è necessario rinnovare l'accesso.
+                        </p>
+                    </div>
+
+                    {user && (
+                        <div className="p-4 bg-amber-50/70 dark:bg-amber-950/40 rounded-2xl border border-amber-200 dark:border-amber-800/60 text-left space-y-1.5 font-mono text-xs text-amber-900 dark:text-amber-200">
+                            <div className="flex justify-between">
+                                <span className="opacity-75 font-sans">Account:</span>
+                                <span className="font-bold">{user.email}</span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span className="opacity-75 font-sans">Gruppo scout:</span>
+                                <span className="font-bold">{user.groupName || 'Non impostato'}</span>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+                        <button
+                            onClick={async () => {
+                                const email = user?.email || '';
+                                await logoutUser();
+                                navigate(`/login?expired=true&redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`, {
+                                    state: { email, expired: true }
+                                });
+                            }}
+                            className="w-full sm:w-auto px-6 py-3 bg-scout-green hover:bg-scout-green-dark text-white font-bold text-xs rounded-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2"
+                        >
+                            <RefreshCw size={15} />
+                            Riaccedi con le tue credenziali
+                        </button>
+                    </div>
+                </div>
             </div>
         );
     }

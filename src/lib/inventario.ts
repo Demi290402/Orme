@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { InventarioLuogo, InventarioAttrezzo } from '@/types';
-import { getUser } from './data';
+import { getUser, ensureFreshAuthSession } from './data';
+import { isOnline, getCachedData, setCachedData } from './offline';
 import { addPointsWithStats } from './gamification';
 
 // =====================================================
@@ -121,24 +122,45 @@ export async function uploadAttrezzoImage(file: Blob, originalName: string): Pro
 // CRUD: INVENTARIO LUOGHI
 // =====================================================
 
-export async function getInventarioLuoghi(): Promise<InventarioLuogo[]> {
+export async function getInventarioLuoghi(forceRefresh = false): Promise<InventarioLuogo[]> {
+    let cacheKey = 'inventario_luoghi';
     try {
-        const currentUser = await getUser();
-        if (!currentUser.groupId) return [];
+        if (isOnline()) {
+            await ensureFreshAuthSession(forceRefresh);
+        }
 
-        const { data, error } = await supabase
-            .from('inventario_luoghi')
-            .select('*')
-            .eq('group_id', currentUser.groupId)
-            .order('name', { ascending: true });
+        const currentUser = await getUser(undefined, forceRefresh).catch(() => null);
+        if (!currentUser) return [];
 
+        const userGroupId = currentUser.groupId ? String(currentUser.groupId).trim() : '';
+        const userGroupName = currentUser.groupName ? String(currentUser.groupName).trim() : '';
+        if (!userGroupId && !userGroupName) return [];
+
+        cacheKey = `inventario_luoghi_${userGroupId || userGroupName}`;
+
+        if (!isOnline()) {
+            const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('inventario_luoghi');
+            if (cached) return cached.map(mapDbLuogoToLuogo);
+            return [];
+        }
+
+        let query = supabase.from('inventario_luoghi').select('*');
+        const orClauses: string[] = [];
+        if (userGroupId) orClauses.push(`group_id.eq.${userGroupId}`);
+        if (userGroupName && userGroupName !== userGroupId) orClauses.push(`group_id.eq.${userGroupName}`);
+
+        if (orClauses.length > 0) {
+            query = query.or(orClauses.join(','));
+        }
+
+        const { data, error } = await query.order('name', { ascending: true });
         if (error) throw error;
 
         // Auto-seed if empty
         if (!data || data.length === 0) {
             const defaultLuoghi = [
-                { group_id: currentUser.groupId, name: 'Sede', color: '#4CAF50', icon: 'Home', description: 'Sede di Gruppo' },
-                { group_id: currentUser.groupId, name: 'Magazzino', color: '#8B4513', icon: 'Archive', description: 'Magazzino Materiali' }
+                { group_id: userGroupId || userGroupName, name: 'Sede', color: '#4CAF50', icon: 'Home', description: 'Sede di Gruppo' },
+                { group_id: userGroupId || userGroupName, name: 'Magazzino', color: '#8B4513', icon: 'Archive', description: 'Magazzino Materiali' }
             ];
 
             const { data: seeded, error: seedError } = await supabase
@@ -150,12 +172,19 @@ export async function getInventarioLuoghi(): Promise<InventarioLuogo[]> {
                 console.error('Error seeding default inventory locations:', seedError);
                 return [];
             }
-            return (seeded || []).map(mapDbLuogoToLuogo);
+            const res = (seeded || []).map(mapDbLuogoToLuogo);
+            setCachedData(cacheKey, seeded);
+            setCachedData('inventario_luoghi', seeded);
+            return res;
         }
 
+        setCachedData(cacheKey, data);
+        setCachedData('inventario_luoghi', data);
         return data.map(mapDbLuogoToLuogo);
     } catch (error) {
         console.error('Error fetching inventario luoghi:', error);
+        const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('inventario_luoghi');
+        if (cached) return cached.map(mapDbLuogoToLuogo);
         return [];
     }
 }
@@ -235,21 +264,47 @@ export async function deleteInventarioLuogo(id: string): Promise<boolean> {
 // CRUD: INVENTARIO ATTREZZI
 // =====================================================
 
-export async function getInventarioAttrezzi(): Promise<InventarioAttrezzo[]> {
+export async function getInventarioAttrezzi(forceRefresh = false): Promise<InventarioAttrezzo[]> {
+    let cacheKey = 'inventario_attrezzi';
     try {
-        const currentUser = await getUser();
-        if (!currentUser.groupId) return [];
+        if (isOnline()) {
+            await ensureFreshAuthSession(forceRefresh);
+        }
 
-        const { data, error } = await supabase
-            .from('inventario_attrezzi')
-            .select('*')
-            .eq('group_id', currentUser.groupId)
-            .order('name', { ascending: true });
+        const currentUser = await getUser(undefined, forceRefresh).catch(() => null);
+        if (!currentUser) return [];
 
+        const userGroupId = currentUser.groupId ? String(currentUser.groupId).trim() : '';
+        const userGroupName = currentUser.groupName ? String(currentUser.groupName).trim() : '';
+        if (!userGroupId && !userGroupName) return [];
+
+        cacheKey = `inventario_attrezzi_${userGroupId || userGroupName}`;
+
+        if (!isOnline()) {
+            const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('inventario_attrezzi');
+            if (cached) return cached.map(mapDbAttrezzoToAttrezzo);
+            return [];
+        }
+
+        let query = supabase.from('inventario_attrezzi').select('*');
+        const orClauses: string[] = [];
+        if (userGroupId) orClauses.push(`group_id.eq.${userGroupId}`);
+        if (userGroupName && userGroupName !== userGroupId) orClauses.push(`group_id.eq.${userGroupName}`);
+
+        if (orClauses.length > 0) {
+            query = query.or(orClauses.join(','));
+        }
+
+        const { data, error } = await query.order('name', { ascending: true });
         if (error) throw error;
+
+        setCachedData(cacheKey, data);
+        setCachedData('inventario_attrezzi', data);
         return (data || []).map(mapDbAttrezzoToAttrezzo);
     } catch (error) {
         console.error('Error fetching inventario attrezzi:', error);
+        const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('inventario_attrezzi');
+        if (cached) return cached.map(mapDbAttrezzoToAttrezzo);
         return [];
     }
 }

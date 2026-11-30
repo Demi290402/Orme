@@ -32,8 +32,10 @@ import {
     Compass,
     Share2,
     Clock,
-    Loader2
+    Loader2,
+    RotateCw
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 function calculateDaysInList(registrationDateStr: string): number {
     const regDate = new Date(registrationDateStr);
@@ -102,9 +104,9 @@ export default function ListaAttesa() {
         setTimeout(() => setToast(null), 3000);
     };
 
-    const fetchLista = async () => {
+    const fetchLista = async (forceRefresh = false) => {
         setLoading(true);
-        const data = await getListaAttesa();
+        const data = await getListaAttesa(forceRefresh);
         setLista(data);
         setLoading(false);
     };
@@ -498,6 +500,14 @@ export default function ListaAttesa() {
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2 w-full md:w-auto">
+                    <button
+                        onClick={() => fetchLista(true)}
+                        disabled={loading}
+                        className="px-3 py-2.5 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 shadow-xs transition-all cursor-pointer"
+                        title="Ricarica elenco (forza aggiornamento)"
+                    >
+                        <RotateCw className={cn("w-4 h-4", loading && "animate-spin text-scout-green")} />
+                    </button>
                     <button
                         onClick={() => navigate('/lista-attesa/personalizza')}
                         className="flex-1 md:flex-initial px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/30 dark:hover:bg-indigo-950/50 dark:text-indigo-300 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border border-indigo-100 dark:border-indigo-900/30 transition-all cursor-pointer"

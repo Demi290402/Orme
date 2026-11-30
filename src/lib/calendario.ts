@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
-import { getUser } from './data';
+import { getUser, ensureFreshAuthSession } from './data';
+import { isOnline, getCachedData, setCachedData } from './offline';
 import { createNotificationsForGroup } from './notifications';
 import { Verbale } from '@/types';
 
@@ -44,26 +45,56 @@ function mapRow(row: any): EventoCalendario {
     };
 }
 
-export async function getEventi(): Promise<EventoCalendario[]> {
+export async function getEventi(forceRefresh = false): Promise<EventoCalendario[]> {
+    let cacheKey = 'calendario';
     try {
-        const user = await getUser();
-        const { data, error } = await supabase
-            .from('eventi_calendario')
-            .select('*')
-            .eq('group_id', user.groupId)
-            .order('data_inizio', { ascending: true });
+        if (isOnline()) {
+            await ensureFreshAuthSession(forceRefresh);
+        }
+
+        const user = await getUser(undefined, forceRefresh).catch(() => null);
+        if (!user) return [];
+
+        const userGroupId = user.groupId ? String(user.groupId).trim() : '';
+        const userGroupName = user.groupName ? String(user.groupName).trim() : '';
+        if (!userGroupId && !userGroupName) return [];
+
+        cacheKey = `calendario_${userGroupId || userGroupName}`;
+
+        if (!isOnline()) {
+            const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('calendario');
+            if (cached) return cached.map(mapRow);
+            return [];
+        }
+
+        let query = supabase.from('eventi_calendario').select('*');
+        const orClauses: string[] = [];
+        if (userGroupId) orClauses.push(`group_id.eq.${userGroupId}`);
+        if (userGroupName && userGroupName !== userGroupId) orClauses.push(`group_id.eq.${userGroupName}`);
+
+        if (orClauses.length > 0) {
+            query = query.or(orClauses.join(','));
+        }
+
+        const { data, error } = await query.order('data_inizio', { ascending: true });
         if (error) throw error;
+
+        setCachedData(cacheKey, data);
+        setCachedData('calendario', data);
         return (data || []).map(mapRow);
     } catch (err) {
         console.error('Error fetching eventi:', err);
+        const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('calendario');
+        if (cached) return cached.map(mapRow);
         return [];
     }
 }
 
 export async function saveEvento(evento: Partial<EventoCalendario>): Promise<EventoCalendario> {
     const user = await getUser();
+    const resolvedGroupId = (user?.groupId ? String(user.groupId).trim() : '') || (user?.groupName ? String(user.groupName).trim() : '');
     const payload: any = {
-        group_id: user.groupId,
+        group_id: resolvedGroupId,
         titolo: evento.titolo || '',
         data_inizio: evento.dataInizio,
         data_fine: evento.dataFine || null,

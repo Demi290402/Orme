@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Archive, Plus, MapPin, Calendar, Trash2, X, Send, ChevronDown, Layers } from 'lucide-react';
+import { Archive, Plus, MapPin, Calendar, Trash2, X, Send, ChevronDown, Layers, RotateCw } from 'lucide-react';
 import { getStorico, salvaEventoStorico, eliminaEventoStorico, EventoStorico } from '@/lib/storico';
 import { getUser } from '@/lib/data';
 import { User as UserType } from '@/types';
 import { addPointsWithStats } from '@/lib/gamification';
+import { cn } from '@/lib/utils';
 
 const BRANCH_COLORS: Record<string, string> = {
     'L/C': '#facc15', // Yellow
@@ -45,9 +46,9 @@ export default function StoricoAttivita() {
     const [dataInizio, setDataInizio] = useState('');
     const [dataFine, setDataFine] = useState('');
 
-    const reload = async () => {
+    const reload = async (forceRefresh = false) => {
         setLoading(true);
-        const data = await getStorico();
+        const data = await getStorico(forceRefresh);
         setEventi(data);
         setLoading(false);
     };
@@ -167,12 +168,22 @@ export default function StoricoAttivita() {
                         L'enciclopedia delle route, campi e caccie della storia del gruppo.
                     </p>
                 </div>
-                <button
-                    onClick={() => setShowForm(true)}
-                    className="shrink-0 bg-scout-blue hover:bg-blue-700 text-white p-3.5 rounded-2xl shadow-lg transition-all flex items-center gap-2 font-bold focus:ring-4 focus:ring-blue-500/30 active:scale-95"
-                >
-                    <Plus size={20} /> <span className="hidden sm:inline">Aggiungi Memoria</span>
-                </button>
+                <div className="flex items-center gap-2">
+                    <button
+                        onClick={() => reload(true)}
+                        disabled={loading}
+                        className="p-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-750 text-gray-700 dark:text-gray-300 rounded-2xl shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-all flex items-center justify-center cursor-pointer"
+                        title="Ricarica storico (forza sincronizzazione)"
+                    >
+                        <RotateCw size={18} className={cn(loading && "animate-spin text-scout-blue")} />
+                    </button>
+                    <button
+                        onClick={() => setShowForm(true)}
+                        className="shrink-0 bg-scout-blue hover:bg-blue-700 text-white p-3.5 rounded-2xl shadow-lg transition-all flex items-center gap-2 font-bold focus:ring-4 focus:ring-blue-500/30 active:scale-95"
+                    >
+                        <Plus size={20} /> <span className="hidden sm:inline">Aggiungi Memoria</span>
+                    </button>
+                </div>
             </header>
 
             {/* Modal Form */}
