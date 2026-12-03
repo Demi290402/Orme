@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { 
     Phone, MessageCircle, Map, ArrowLeft, BedDouble, Tent, Coffee, 
     Edit, Euro, Wrench, Ban, Star, Footprints, X, 
     Droplets, Flame, Wind, ShieldCheck, Users, 
     Globe, Mail, Copy, Check, Building, Facebook, Instagram, Truck, Eye, 
-    MoreVertical, AlertTriangle, Navigation, ShieldAlert, ExternalLink
+    MoreVertical, AlertTriangle, Navigation, ShieldAlert, ExternalLink, Lock
 } from 'lucide-react';
 import { 
-    getLocations, getUser, getReviews, saveReview, deleteLocation, 
-    getLocationHistory, upsertLocationView, getUserLocationViews, recordLocationVisit 
+    getLocation, getLocationPrivateContacts, getUser, getReviews, saveReview, deleteLocation, 
+    getLocationHistory, upsertLocationView, recordLocationVisit,
+    isActiveGroupMember, isGroupAdmin
 } from '@/lib/data';
-import { Location, LocationReview, LocationContact } from '@/types';
+import { Location, LocationReview, LocationContact, LocationPrivateContacts, User } from '@/types';
 import { getStalenessInfo, cn } from '@/lib/utils';
+import { sanitizeHtml, sanitizeUrl } from '@/lib/sanitize';
 import ReportProblemModal from '@/components/ReportProblemModal';
 
 // ─── HELPER FUNCTIONS ────────────────────────────────────────────────────────
@@ -24,7 +26,7 @@ const calculateAvg = (reviews: LocationReview[], field: keyof LocationReview) =>
     return (sum / valid.length).toFixed(1);
 };
 
-type TriState = 'si' | 'no' | 'da_verificare';
+type TriState = 'si' | 'no' | 'da_verificare' | 'attenzione';
 
 function getTriState(val: boolean | null | undefined): TriState {
     if (val === true) return 'si';
@@ -228,14 +230,17 @@ function ReviewModal({ location, onClose, onSave }: { location: Location; onClos
 export default function LocationDetail() {
     const { id } = useParams();
     const navigate = useNavigate();
+    const routerLocation = useLocation();
     const [location, setLocation] = useState<Location | null>(null);
-    const [currentUser, setCurrentUser] = useState<any>(null);
+    const [currentUser, setCurrentUser] = useState<User | null>(null);
+    const [privateContacts, setPrivateContacts] = useState<LocationPrivateContacts | null>(null);
     const [reviews, setReviews] = useState<LocationReview[]>([]);
     const [showReviewModal, setShowReviewModal] = useState(false);
     const [loading, setLoading] = useState(true);
 
     // Dialogs & Modals
     const [showContactsModal, setShowContactsModal] = useState(false);
+    const [showRestrictedNotice, setShowRestrictedNotice] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
     const [showReportModal, setShowReportModal] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
@@ -250,62 +255,87 @@ export default function LocationDetail() {
     const [updaterInfo, setUpdaterInfo] = useState<{ nickname: string; groupName: string } | null>(null);
 
     useEffect(() => {
+        let isMounted = true;
         const loadData = async () => {
+            setLoading(true);
+            setPrivateContacts(null);
             try {
-                const locs = await getLocations();
-                const found = locs.find(l => l.id === id);
+                const found = id ? await getLocation(id) : null;
+                let user: User | null = null;
+                try {
+                    user = await getUser();
+                } catch {
+                    user = null;
+                }
+
+                if (!isMounted) return;
+                setCurrentUser(user);
+
+                const canAccessPrivate = isActiveGroupMember(user);
+
                 if (found) {
                     setLocation(found);
                     setViewsCount(found.viewsCount || 0);
+
                     const revs = await getReviews(found.id);
-                    setReviews(revs);
+                    if (isMounted) setReviews(revs);
 
-                    // Fetch history logs
-                    const history = await getLocationHistory(found.id);
-                    setHistoryList(history);
-
-                    // Track views
-                    let isFirstTime = false;
-                    try {
-                        const views = await getUserLocationViews();
-                        isFirstTime = !views[found.id];
-                    } catch (e) {
-                        console.warn('Could not determine user view history:', e);
+                    if (canAccessPrivate) {
+                        const [priv, history] = await Promise.all([
+                            getLocationPrivateContacts(found.id),
+                            getLocationHistory(found.id),
+                        ]);
+                        if (isMounted) {
+                            setPrivateContacts(priv);
+                            setHistoryList(history);
+                        }
+                    } else {
+                        setPrivateContacts(null);
+                        setHistoryList([]);
                     }
 
-                    recordLocationVisit(found.id, isFirstTime).then(newCount => {
-                        if (newCount > 0) {
-                            setViewsCount(newCount);
-                            setLocation(prev => prev ? { ...prev, viewsCount: newCount } : prev);
-                        }
-                    }).catch(console.error);
-
-                    await upsertLocationView(found.id);
+                    if (user) {
+                        recordLocationVisit(found.id)
+                            .then((newCount) => {
+                                if (isMounted && newCount > 0) {
+                                    setViewsCount(newCount);
+                                    setLocation((prev) => (prev ? { ...prev, viewsCount: newCount } : prev));
+                                }
+                            })
+                            .catch(() => {});
+                        upsertLocationView(found.id).catch(() => {});
+                    }
                 }
-                const user = await getUser();
-                setCurrentUser(user);
-            } catch (error) {
-                console.error(error);
+            } catch {
+                // Keep fail-safe empty state
             } finally {
-                setLoading(false);
+                if (isMounted) setLoading(false);
             }
         };
         loadData();
+        return () => {
+            isMounted = false;
+        };
     }, [id]);
 
     useEffect(() => {
-        if (location?.lastUpdatedBy) {
-            getUser(location.lastUpdatedBy).then(u => {
-                setUpdaterInfo({ nickname: u.nickname, groupName: u.groupName || '' });
-            }).catch(console.error);
+        if (location?.lastUpdatedBy && isActiveGroupMember(currentUser)) {
+            getUser(location.lastUpdatedBy)
+                .then((u) => {
+                    setUpdaterInfo({ nickname: u.nickname, groupName: u.groupName || '' });
+                })
+                .catch(() => {});
+        } else {
+            setUpdaterInfo(null);
         }
-    }, [location]);
+    }, [location, currentUser]);
 
-    // Handle Escape key to close contacts modal
+    // Handle Escape key to close modals
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
                 setShowContactsModal(false);
+                setShowRestrictedNotice(false);
                 setShowHistoryModal(false);
                 setShowMenu(false);
             }
@@ -354,47 +384,49 @@ export default function LocationDetail() {
 
     // ─── DERIVED VALUES & LOGIC ──────────────────────────────────────────────
     const staleness = getStalenessInfo(location.lastUpdatedAt);
+    const canViewPrivateContacts = isActiveGroupMember(currentUser);
+    const canEditLocation = canViewPrivateContacts;
+    const canDeleteLocation = isGroupAdmin(currentUser);
     
-    // Contacts derivation
-    const phoneContacts = (location.contacts || []).filter(c => 
-        (c.type === 'phone' || !c.type || c.type === 'whatsapp') && c.value
-    );
-    const primaryPhoneContact = phoneContacts[0];
+    // Recapiti riservati: popolati ESCLUSIVAMENTE per utenti con Comunità Capi attiva
+    const phoneContacts: LocationContact[] = canViewPrivateContacts
+        ? (privateContacts?.contacts || []).filter(c =>
+            (c.type === 'phone' || !c.type || c.type === 'whatsapp') && c.value
+        )
+        : [];
+    const primaryPhoneContact = canViewPrivateContacts ? phoneContacts[0] : undefined;
 
-    const emailList: string[] = (location.emails && location.emails.length > 0)
-        ? location.emails
-        : (location.email ? location.email.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean) : []);
+    const emailList: string[] = canViewPrivateContacts ? (privateContacts?.emails || []) : [];
 
     const cleanWebsite = location.website?.trim();
-    const websiteUrl = cleanWebsite 
-        ? (cleanWebsite.startsWith('http://') || cleanWebsite.startsWith('https://') 
-            ? cleanWebsite 
-            : `https://${cleanWebsite}`)
-        : undefined;
+    const websiteUrl = sanitizeUrl(cleanWebsite) || undefined;
 
     const cleanFacebook = location.facebook?.trim();
-    const facebookUrl = cleanFacebook
+    const rawFacebookUrl = cleanFacebook
         ? (cleanFacebook.startsWith('http://') || cleanFacebook.startsWith('https://')
             ? cleanFacebook
             : (cleanFacebook.startsWith('facebook.com') || cleanFacebook.startsWith('www.facebook.com')
                 ? `https://${cleanFacebook}`
                 : `https://facebook.com/${cleanFacebook.replace(/^@/, '')}`))
         : undefined;
+    const facebookUrl = sanitizeUrl(rawFacebookUrl) || undefined;
 
     const cleanInstagram = location.instagram?.trim();
-    const instagramUrl = cleanInstagram
+    const rawInstagramUrl = cleanInstagram
         ? (cleanInstagram.startsWith('http://') || cleanInstagram.startsWith('https://')
             ? cleanInstagram
             : (cleanInstagram.startsWith('instagram.com') || cleanInstagram.startsWith('www.instagram.com')
                 ? `https://${cleanInstagram}`
                 : `https://instagram.com/${cleanInstagram.replace(/^@/, '')}`))
         : undefined;
+    const instagramUrl = sanitizeUrl(rawInstagramUrl) || undefined;
 
     const hasSocialOrWeb = Boolean(websiteUrl || facebookUrl || instagramUrl);
 
     // Position state
+    const safeMapsLink = sanitizeUrl(location.googleMapsLink) || undefined;
     const hasCoordinates = Boolean(location.coordinates?.lat && location.coordinates?.lng);
-    const hasSpecificMapLink = Boolean(location.googleMapsLink && location.googleMapsLink.trim().length > 10);
+    const hasSpecificMapLink = Boolean(safeMapsLink && safeMapsLink.length > 10);
     const hasAddress = Boolean(location.address && location.address.trim().length > 3);
 
     const positionType: 'coordinate_precise' | 'solo_indirizzo' | 'da_richiedere' = 
@@ -402,27 +434,47 @@ export default function LocationDetail() {
             ? 'coordinate_precise' 
             : (hasAddress ? 'solo_indirizzo' : 'da_richiedere');
 
-    const handleOpenDirections = () => {
-        if (hasSpecificMapLink && location.googleMapsLink) {
-            window.open(location.googleMapsLink, '_blank');
-        } else if (hasCoordinates && location.coordinates) {
-            window.open(`https://www.google.com/maps/dir/?api=1&destination=${location.coordinates.lat},${location.coordinates.lng}`, '_blank');
-        } else if (hasAddress) {
-            const query = encodeURIComponent(`${location.address}, ${location.commune} ${location.province || ''}`);
-            window.open(`https://www.google.com/maps/search/?api=1&query=${query}`, '_blank');
-        } else {
-            setShowContactsModal(true);
-        }
-    };
-
-    // Primary contact action
+    // Primary contact action — gated strictly on active group membership
     const handlePrimaryContactAction = () => {
         if (!currentUser) {
-            navigate('/login');
+            navigate('/login', { state: { from: routerLocation } });
+            return;
+        }
+        if (!canViewPrivateContacts) {
+            setShowRestrictedNotice(true);
             return;
         }
         setShowContactsModal(true);
     };
+
+    const handleOpenDirections = () => {
+        if (hasSpecificMapLink && safeMapsLink) {
+            window.open(safeMapsLink, '_blank', 'noopener,noreferrer');
+        } else if (hasCoordinates && location.coordinates) {
+            window.open(`https://www.google.com/maps/dir/?api=1&destination=${location.coordinates.lat},${location.coordinates.lng}`, '_blank', 'noopener,noreferrer');
+        } else if (hasAddress) {
+            const query = encodeURIComponent(`${location.address}, ${location.commune} ${location.province || ''}`);
+            window.open(`https://www.google.com/maps/search/?api=1&query=${query}`, '_blank', 'noopener,noreferrer');
+        } else {
+            handlePrimaryContactAction();
+        }
+    };
+
+    const handleReviewAction = () => {
+        if (!currentUser) {
+            navigate('/login', { state: { from: routerLocation } });
+            return;
+        }
+        if (!canViewPrivateContacts) {
+            setShowRestrictedNotice(true);
+            return;
+        }
+        setShowReviewModal(true);
+    };
+
+    const hasNonPotableWater = (location.restrictions || []).some(
+        r => r.toLowerCase().includes('acqua non potabile')
+    );
 
     // Attention points
     const attentionFlags = [
@@ -476,11 +528,15 @@ export default function LocationDetail() {
             id: 'acqua',
             label: 'Punti Acqua',
             icon: Droplets,
-            state: getTriState(location.hasWaterPoints),
+            state: (location.hasWaterPoints === true && hasNonPotableWater)
+                ? 'attenzione' as TriState
+                : getTriState(location.hasWaterPoints),
             valueText: location.hasWaterPoints === true
-                ? 'Punti acqua presenti'
+                ? (hasNonPotableWater ? 'Acqua presente — NON potabile' : 'Punti acqua presenti')
                 : (location.hasWaterPoints === false ? 'Punti acqua assenti' : 'Acqua — Da verificare'),
-            subText: location.hasWaterPoints === true ? 'Potabilità da verificare' : undefined
+            subText: location.hasWaterPoints === true
+                ? (hasNonPotableWater ? 'Attenzione: non potabile, prevedere taniche o rifornimento' : 'Potabilità da verificare sul posto')
+                : undefined
         },
         {
             id: 'bagni',
@@ -554,7 +610,7 @@ export default function LocationDetail() {
                                 onClick={() => setShowMenu(false)}
                             >
                                 <div className="py-1">
-                                    {currentUser && (
+                                    {canEditLocation && (
                                         <button
                                             type="button"
                                             onClick={() => navigate(`/edit/${location.id}`)}
@@ -564,14 +620,16 @@ export default function LocationDetail() {
                                             Modifica Luogo
                                         </button>
                                     )}
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowHistoryModal(true)}
-                                        className="w-full px-3.5 py-2 text-left text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2.5 cursor-pointer"
-                                    >
-                                        <Footprints size={14} className="text-scout-blue" />
-                                        Cronologia Modifiche ({historyList.length})
-                                    </button>
+                                    {canViewPrivateContacts && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowHistoryModal(true)}
+                                            className="w-full px-3.5 py-2 text-left text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2.5 cursor-pointer"
+                                        >
+                                            <Footprints size={14} className="text-scout-blue" />
+                                            Cronologia Modifiche ({historyList.length})
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() => setShowReportModal(true)}
@@ -582,7 +640,7 @@ export default function LocationDetail() {
                                     </button>
                                 </div>
 
-                                {currentUser && (
+                                {canDeleteLocation && (
                                     <div className="py-1">
                                         <button
                                             type="button"
@@ -711,6 +769,7 @@ export default function LocationDetail() {
                                 const isPositive = fact.state === 'si';
                                 const isNegative = fact.state === 'no';
                                 const isUnknown = fact.state === 'da_verificare';
+                                const isWarning = fact.state === 'attenzione';
 
                                 return (
                                     <div
@@ -719,7 +778,8 @@ export default function LocationDetail() {
                                             "p-3.5 rounded-2xl border transition-colors flex flex-col justify-between gap-2.5",
                                             isPositive && "bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/40",
                                             isNegative && "bg-gray-50/60 dark:bg-gray-800/40 border-gray-200/70 dark:border-gray-700/60 opacity-80",
-                                            isUnknown && "bg-amber-50/40 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-800/40"
+                                            isUnknown && "bg-amber-50/40 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-800/40",
+                                            isWarning && "bg-red-50/60 dark:bg-red-950/30 border-red-300 dark:border-red-800/60"
                                         )}
                                     >
                                         <div className="flex items-center justify-between gap-1">
@@ -727,7 +787,8 @@ export default function LocationDetail() {
                                                 "w-7 h-7 rounded-xl flex items-center justify-center shrink-0",
                                                 isPositive && "bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300",
                                                 isNegative && "bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400",
-                                                isUnknown && "bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300"
+                                                isUnknown && "bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300",
+                                                isWarning && "bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-300"
                                             )}>
                                                 <fact.icon size={15} />
                                             </div>
@@ -736,11 +797,13 @@ export default function LocationDetail() {
                                                 "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full",
                                                 isPositive && "text-emerald-700 dark:text-emerald-300 bg-emerald-100/60 dark:bg-emerald-900/40",
                                                 isNegative && "text-gray-500 dark:text-gray-400 bg-gray-200/60 dark:bg-gray-700/40",
-                                                isUnknown && "text-amber-800 dark:text-amber-300 bg-amber-100/60 dark:bg-amber-900/40"
+                                                isUnknown && "text-amber-800 dark:text-amber-300 bg-amber-100/60 dark:bg-amber-900/40",
+                                                isWarning && "text-red-700 dark:text-red-300 bg-red-100/80 dark:bg-red-900/50"
                                             )}>
                                                 {isPositive && 'Sì'}
                                                 {isNegative && 'No'}
                                                 {isUnknown && '?'}
+                                                {isWarning && 'Attenzione'}
                                             </span>
                                         </div>
 
@@ -752,12 +815,16 @@ export default function LocationDetail() {
                                                 "text-xs sm:text-sm font-bold leading-tight mt-0.5",
                                                 isPositive && "text-gray-900 dark:text-white",
                                                 isNegative && "text-gray-500 dark:text-gray-400",
-                                                isUnknown && "text-amber-900 dark:text-amber-200"
+                                                isUnknown && "text-amber-900 dark:text-amber-200",
+                                                isWarning && "text-red-800 dark:text-red-200"
                                             )}>
                                                 {fact.valueText}
                                             </p>
                                             {fact.subText && (
-                                                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 font-medium">
+                                                <p className={cn(
+                                                    "text-[10px] mt-1 font-medium",
+                                                    isWarning ? "text-red-700 dark:text-red-300 font-bold" : "text-gray-400 dark:text-gray-500"
+                                                )}>
                                                     {fact.subText}
                                                 </p>
                                             )}
@@ -862,7 +929,7 @@ export default function LocationDetail() {
                                 {location.pricing.description && (
                                     <div 
                                         className="p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-750 border border-gray-150 dark:border-gray-700 text-xs text-gray-700 dark:text-gray-300 leading-relaxed font-medium prose dark:prose-invert max-w-none"
-                                        dangerouslySetInnerHTML={{ __html: location.pricing.description }}
+                                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(location.pricing.description) }}
                                     />
                                 )}
                             </div>
@@ -1088,7 +1155,7 @@ export default function LocationDetail() {
                                         </p>
                                         <button
                                             type="button"
-                                            onClick={() => currentUser ? setShowReviewModal(true) : navigate('/login')}
+                                            onClick={handleReviewAction}
                                             className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-scout-blue text-white text-xs font-bold shadow-xs hover:bg-blue-600 cursor-pointer"
                                         >
                                             <Footprints size={14} />
@@ -1150,7 +1217,7 @@ export default function LocationDetail() {
                                 </div>
                                 <button
                                     type="button"
-                                    onClick={() => currentUser ? setShowReviewModal(true) : navigate('/login')}
+                                    onClick={handleReviewAction}
                                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-scout-green text-white text-xs font-bold hover:bg-emerald-700 shadow-xs cursor-pointer"
                                 >
                                     <Footprints size={14} />
@@ -1175,14 +1242,18 @@ export default function LocationDetail() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-3 pt-1">
-                            <button
-                                type="button"
-                                onClick={() => setShowHistoryModal(true)}
-                                className="text-scout-blue hover:underline font-semibold cursor-pointer"
-                            >
-                                Vedi cronologia modifiche ({historyList.length})
-                            </button>
-                            <span>·</span>
+                            {canViewPrivateContacts && (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowHistoryModal(true)}
+                                        className="text-scout-blue hover:underline font-semibold cursor-pointer"
+                                    >
+                                        Vedi cronologia modifiche ({historyList.length})
+                                    </button>
+                                    <span>·</span>
+                                </>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => setShowReportModal(true)}
@@ -1208,8 +1279,10 @@ export default function LocationDetail() {
                             onClick={handlePrimaryContactAction}
                             className="w-full bg-scout-green hover:bg-emerald-700 active:scale-98 text-white font-black py-3 px-4 rounded-xl flex items-center justify-center gap-2 text-sm shadow-md transition-all cursor-pointer"
                         >
-                            <Phone size={16} />
-                            {currentUser ? 'Contatta Referenti' : 'Accedi per contattare'}
+                            {canViewPrivateContacts ? <Phone size={16} /> : <Lock size={16} />}
+                            {!currentUser
+                                ? 'Accedi per contattare'
+                                : (canViewPrivateContacts ? 'Contatta Referenti' : 'Recapiti riservati CoCa attiva')}
                         </button>
 
                         {/* CTA 2: Indicazioni */}
@@ -1240,8 +1313,8 @@ export default function LocationDetail() {
                         </div>
                     </div>
 
-                    {/* Card Referente Sintetico Desktop */}
-                    {primaryPhoneContact && (
+                    {/* Card Referente Sintetico Desktop — SOLO per capi con CoCa attiva */}
+                    {canViewPrivateContacts && primaryPhoneContact ? (
                         <div className="bg-white dark:bg-gray-800 rounded-3xl p-5 border border-gray-150 dark:border-gray-700/80 shadow-xs space-y-3">
                             <div className="flex items-center justify-between">
                                 <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
@@ -1284,7 +1357,7 @@ export default function LocationDetail() {
                                 {hasAttestedWhatsapp(primaryPhoneContact) && (
                                     <button
                                         type="button"
-                                        onClick={() => window.open(`https://wa.me/${cleanPhoneForWhatsapp(primaryPhoneContact.value)}`)}
+                                        onClick={() => window.open(`https://wa.me/${cleanPhoneForWhatsapp(primaryPhoneContact.value)}`, '_blank', 'noopener,noreferrer')}
                                         className="py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
                                         title="Apri WhatsApp"
                                     >
@@ -1293,7 +1366,21 @@ export default function LocationDetail() {
                                 )}
                             </div>
                         </div>
-                    )}
+                    ) : !canViewPrivateContacts ? (
+                        <div className="bg-amber-50/70 dark:bg-amber-950/20 rounded-3xl p-5 border border-amber-200/80 dark:border-amber-800/50 space-y-2.5">
+                            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+                                <Lock size={15} className="shrink-0" />
+                                <span className="text-[11px] font-black uppercase tracking-wider">
+                                    Recapiti Riservati
+                                </span>
+                            </div>
+                            <p className="text-xs text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                                {currentUser
+                                    ? 'I numeri di telefono, i nominativi dei referenti e gli indirizzi email sono riservati ai capi con Comunità Capi attiva.'
+                                    : 'I recapiti telefonici, i referenti e le email delle strutture sono riservati ai capi scout autenticati con Comunità Capi attiva.'}
+                            </p>
+                        </div>
+                    ) : null}
 
                     {/* Card Canali Web & Social Desktop (Se presenti) */}
                     {hasSocialOrWeb && (
@@ -1361,8 +1448,12 @@ export default function LocationDetail() {
                         onClick={handlePrimaryContactAction}
                         className="w-full bg-scout-green hover:bg-emerald-700 active:scale-98 text-white font-black py-2.5 px-3 rounded-xl flex items-center justify-center gap-2 text-xs sm:text-sm shadow-md transition-all cursor-pointer"
                     >
-                        <Phone size={16} />
-                        <span className="truncate">{currentUser ? 'Contatta' : 'Accedi per info'}</span>
+                        {canViewPrivateContacts ? <Phone size={16} /> : <Lock size={15} />}
+                        <span className="truncate">
+                            {!currentUser
+                                ? 'Accedi per contattare'
+                                : (canViewPrivateContacts ? 'Contatta' : 'Riservato CoCa')}
+                        </span>
                     </button>
 
                     {/* Pulsante 2: Indicazioni */}
@@ -1382,9 +1473,9 @@ export default function LocationDetail() {
             </div>
 
             {/* ================================================================= */}
-            {/* DIALOG CONTATTI COMPLETO (W2)                                     */}
+            {/* DIALOG CONTATTI COMPLETO (W2) — SOLO CAPI CON COCA ATTIVA          */}
             {/* ================================================================= */}
-            {showContactsModal && (
+            {showContactsModal && canViewPrivateContacts && (
                 <div 
                     className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in-50 duration-200"
                     onClick={() => setShowContactsModal(false)}
@@ -1622,8 +1713,59 @@ export default function LocationDetail() {
                 </div>
             )}
 
+            {/* Dialog Avviso Accesso Riservato (utenti autenticati senza CoCa attiva) */}
+            {showRestrictedNotice && (
+                <div
+                    className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in-50 duration-200"
+                    onClick={() => setShowRestrictedNotice(false)}
+                >
+                    <div
+                        className="bg-white dark:bg-gray-800 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-amber-200 dark:border-amber-800/60 space-y-4"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-gray-700">
+                            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
+                                <Lock size={18} />
+                                <h3 className="font-black text-base text-gray-900 dark:text-white">
+                                    Funzione Riservata alla CoCa Attiva
+                                </h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowRestrictedNotice(false)}
+                                className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full text-gray-400 cursor-pointer"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">
+                            Per tutelare i recapiti personali dei gestori e dei custodi, telefoni, email, referenti e recensioni sono accessibili solo ai capi con appartenenza <strong>attiva</strong> a una Comunità Capi verificata.
+                        </p>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setShowRestrictedNotice(false)}
+                                className="px-4 py-2 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-xs font-bold cursor-pointer"
+                            >
+                                Chiudi
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowRestrictedNotice(false);
+                                    navigate('/verbali');
+                                }}
+                                className="px-4 py-2 rounded-xl bg-scout-green text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer"
+                            >
+                                Stato Gruppo
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Modal Recensione */}
-            {showReviewModal && (
+            {showReviewModal && canViewPrivateContacts && (
                 <ReviewModal 
                     location={location} 
                     onClose={() => setShowReviewModal(false)} 
@@ -1631,8 +1773,7 @@ export default function LocationDetail() {
                         const revs = await getReviews(location.id);
                         setReviews(revs);
                         setShowReviewModal(false);
-                        const locs = await getLocations();
-                        const found = locs.find(l => l.id === location.id);
+                        const found = await getLocation(location.id);
                         if (found) setLocation(found);
                     }}
                 />

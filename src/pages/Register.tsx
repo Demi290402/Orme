@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { UserPlus, ChevronDown, Plus, Check, AlertCircle, Camera } from 'lucide-react';
-import { registerUser, getGruppiScout, aggiungiGruppoScout, GruppoScout } from '@/lib/data';
+import { registerUser, getGruppiScout, GruppoScout } from '@/lib/data';
 import { compressAvatar } from '@/lib/imageCompression';
 import { cn } from '@/lib/utils';
 
@@ -296,11 +296,13 @@ export default function Register() {
         setGruppi(prev => [...prev, { id: -1, region, scoutZone: val, groupName: '' }]);
     };
 
-    // Add new group (creates record in DB)
+    // Add new group (registered locally; created server-side via RPC after auth signUp)
     const handleAddGroup = async (val: string) => {
-        const gruppo = await aggiungiGruppoScout(region, scoutZone, val);
-        setGruppi(prev => [...prev.filter(g => g.id !== -1 || g.groupName !== ''), gruppo]);
-        return;
+        const clean = val.trim();
+        setGruppi(prev => [
+            ...prev.filter(g => g.id !== -1 || g.groupName !== ''),
+            { id: -1, region, scoutZone, groupName: clean },
+        ]);
     };
 
     // Validate all fields
@@ -327,13 +329,11 @@ export default function Register() {
 
         setSubmitting(true);
         try {
-            // Find numeric groupId from gruppi_scout, or create the group if new
-            let isGroupCreator = false;
-            let gruppo = gruppi.find(g => g.region === region && g.scoutZone === scoutZone && g.groupName === groupName);
-            if (!gruppo || gruppo.id === -1) {
-                gruppo = await aggiungiGruppoScout(region, scoutZone, groupName);
-                isGroupCreator = true;
-            }
+            // Se il gruppo non esiste nella directory pubblica, viene creato lato server dopo auth.signUp
+            const existingGroup = gruppi.find(
+                g => g.id > 0 && g.region === region && g.scoutZone === scoutZone && g.groupName === groupName
+            );
+            const isGroupCreator = !existingGroup;
 
             await registerUser({
                 firstName: formData.firstName.trim(),
@@ -345,7 +345,7 @@ export default function Register() {
                 region,
                 scoutZone,
                 groupName,
-                groupId: String(gruppo.id), // numeric id as string
+                groupId: existingGroup ? String(existingGroup.id) : '',
                 formazione: formazione.map(f => ({
                     corso: f.corso,
                     anno: parseInt(f.anno),

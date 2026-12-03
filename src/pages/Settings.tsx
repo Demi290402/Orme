@@ -4,11 +4,11 @@ import {
     ChevronLeft, Sun, Moon, Bell, BellOff, Trash2,
     Download, RefreshCw, FolderOpen, Check,
     Shield, ChevronRight, MapPin, FileText, Users, BarChart2,
-    Archive, Trophy, Zap, Bus, Clock, KeyRound, Copy, Crown, ShieldCheck, 
+    Archive, Trophy, Zap, Bus, Clock, KeyRound, Crown, ShieldCheck, 
     Compass, Share2, HelpCircle, Search, X, Volume2, Smartphone
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
-import { getUser, deleteUserProfile, getGroupPin, updateUser } from '@/lib/data';
+import { getUser, deleteUserProfile, updateUser, isActiveGroupMember, isGroupAdmin } from '@/lib/data';
 import ShareAppModal from '@/components/ShareAppModal';
 import ReportProblemModal from '@/components/ReportProblemModal';
 import { cn } from '@/lib/utils';
@@ -192,9 +192,6 @@ export default function Settings() {
     const navigate = useNavigate();
     const { theme, toggleTheme } = useTheme();
     const [user, setUser] = useState<UserType | null>(null);
-    const [groupPin, setGroupPin] = useState<string | null>(null);
-    const [copiedPin, setCopiedPin] = useState(false);
-    const [loadingPin, setLoadingPin] = useState(false);
     const [showShareModal, setShowShareModal] = useState(false);
     const [showReportModal, setShowReportModal] = useState(false);
 
@@ -249,13 +246,7 @@ export default function Settings() {
                     saveLocalNotificationPreferences(merged, u.notificationTone || suonoNotifica);
                 }
             }
-            if (u && (u.groupId || u.groupName)) {
-                setLoadingPin(true);
-                getGroupPin(u.groupId, u.groupName, u.scoutZone, u.region)
-                    .then(pin => setGroupPin(pin))
-                    .catch(console.error)
-                    .finally(() => setLoadingPin(false));
-            }
+            // Inviti gestiti lato server con scadenza e rotazione nella sezione Sicurezza & Accessi
         }).catch(console.error);
 
         // Load saved preferences
@@ -363,12 +354,8 @@ export default function Settings() {
         playNotificationSound(newTone);
     };
 
-    const handleCopyPin = () => {
-        if (!groupPin) return;
-        navigator.clipboard.writeText(groupPin);
-        setCopiedPin(true);
-        setTimeout(() => setCopiedPin(false), 2000);
-    };
+    const canAccessGroupData = isActiveGroupMember(user);
+    const isCapoGruppo = isGroupAdmin(user);
 
     const handlePickFolder = async () => {
         try {
@@ -395,28 +382,30 @@ export default function Settings() {
                 const { getLocations } = await import('@/lib/data');
                 dataBundle.luoghi = await getLocations();
             }
-            if (exportOptions.verbali) {
-                const { getVerbali } = await import('@/lib/verbali');
-                dataBundle.verbali = await getVerbali();
-            }
-            if (exportOptions.storico) {
-                const { getAllLocationHistory } = await import('@/lib/data');
-                dataBundle.storico = await getAllLocationHistory();
-            }
-            if (exportOptions.classifica) {
-                const { getAllUsers } = await import('@/lib/data');
-                const users = await getAllUsers();
-                dataBundle.classifica = users
-                    .filter(u => u.membershipStatus === 'attivo')
-                    .sort((a, b) => b.points - a.points);
-            }
-            if (exportOptions.lista_attesa) {
-                const { getListaAttesa } = await import('@/lib/listaAttesa');
-                dataBundle.lista_attesa = await getListaAttesa();
-            }
-            if (exportOptions.trasporti) {
-                const { getServiziTrasporto } = await import('@/lib/trasporti');
-                dataBundle.trasporti = await getServiziTrasporto();
+            if (canAccessGroupData) {
+                if (exportOptions.verbali) {
+                    const { getVerbali } = await import('@/lib/verbali');
+                    dataBundle.verbali = await getVerbali();
+                }
+                if (exportOptions.storico) {
+                    const { getAllLocationHistory } = await import('@/lib/data');
+                    dataBundle.storico = await getAllLocationHistory();
+                }
+                if (exportOptions.classifica) {
+                    const { getAllUsers } = await import('@/lib/data');
+                    const users = await getAllUsers();
+                    dataBundle.classifica = users
+                        .filter(u => u.membershipStatus === 'attivo')
+                        .sort((a, b) => b.points - a.points);
+                }
+                if (exportOptions.lista_attesa) {
+                    const { getListaAttesa } = await import('@/lib/listaAttesa');
+                    dataBundle.lista_attesa = await getListaAttesa();
+                }
+                if (exportOptions.trasporti) {
+                    const { getServiziTrasporto } = await import('@/lib/trasporti');
+                    dataBundle.trasporti = await getServiziTrasporto();
+                }
             }
 
             const { triggerFileDownload, flattenResource } = await import('@/lib/autoExport');
@@ -513,62 +502,50 @@ export default function Settings() {
                                         </div>
                                     </div>
 
-                                    {/* Codice / PIN Comunità Capi Card */}
-                                    <div className="bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent dark:from-emerald-950/30 dark:via-emerald-900/10 border border-emerald-200/80 dark:border-emerald-800/60 rounded-2xl p-4 sm:p-5 space-y-3">
-                                        <div className="flex items-center justify-between">
-                                            <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
-                                                <KeyRound size={16} className="text-emerald-600 dark:text-emerald-400" />
-                                                <span className="text-xs font-black uppercase tracking-wider">Codice Segreto Comunità Capi</span>
+                                    {/* Inviti CoCa gestiti lato server (mai esposti in chiaro o a non-attivi) */}
+                                    {canAccessGroupData ? (
+                                        <div className="bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent dark:from-emerald-950/30 dark:via-emerald-900/10 border border-emerald-200/80 dark:border-emerald-800/60 rounded-2xl p-4 sm:p-5 space-y-2.5">
+                                            <div className="flex items-center justify-between">
+                                                <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
+                                                    <KeyRound size={16} className="text-emerald-600 dark:text-emerald-400" />
+                                                    <span className="text-xs font-black uppercase tracking-wider">Inviti Comunità Capi</span>
+                                                </div>
+                                                <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-100/80 dark:bg-emerald-900/50 px-2.5 py-0.5 rounded-full">
+                                                    Gestiti lato server
+                                                </span>
                                             </div>
-                                            <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-100/80 dark:bg-emerald-900/50 px-2.5 py-0.5 rounded-full">
-                                                PIN CoCa
-                                            </span>
+                                            <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">
+                                                {isCapoGruppo
+                                                    ? 'I codici invito hanno scadenza, limite di utilizzi e rotazione protetta lato server. Generali o revocali dalla sezione Membri & Approvazioni → Sicurezza & Accessi.'
+                                                    : 'Gli inviti con scadenza vengono generati dai Capi Gruppo nella sezione Membri & Approvazioni → Sicurezza & Accessi. Senza invito, l\'accesso richiede 2 approvazioni dei capi attivi.'}
+                                            </p>
                                         </div>
-
-                                        <div className="flex items-center justify-between gap-3 bg-white dark:bg-gray-900 p-3 sm:p-4 rounded-xl border border-emerald-100 dark:border-emerald-900/50">
-                                            <div className="font-mono text-2xl sm:text-3xl font-black tracking-widest text-emerald-700 dark:text-emerald-400 select-all">
-                                                {loadingPin ? '••••••' : (groupPin || 'NON DEFINITO')}
-                                            </div>
-                                            {groupPin && (
-                                                <button
-                                                    type="button"
-                                                    onClick={handleCopyPin}
-                                                    className={cn(
-                                                        "flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer shadow-xs",
-                                                        copiedPin
-                                                            ? "bg-emerald-600 text-white shadow-sm"
-                                                            : "bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-800/60 active:scale-95"
-                                                    )}
-                                                >
-                                                    {copiedPin ? <Check size={14} /> : <Copy size={14} />}
-                                                    {copiedPin ? 'Copiato!' : 'Copia PIN'}
-                                                </button>
-                                            )}
+                                    ) : (
+                                        <div className="bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 rounded-2xl p-4 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                                            I codici invito e i dati interni della Comunità Capi sono riservati esclusivamente ai capi con appartenenza <strong>attiva</strong> confermata.
                                         </div>
-
-                                        <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                                            Condividi questo PIN con i nuovi capi che si uniscono al gruppo: permette loro di sbloccare l'accesso con <strong>2 approvazioni</strong> invece di 4.
-                                        </p>
-                                    </div>
+                                    )}
 
                                     {/* Action cards */}
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                                        <button
-                                            type="button"
-                                            onClick={() => navigate('/verbali/membri')}
-                                            className="flex items-center justify-between p-3.5 rounded-xl border border-gray-150 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors text-left group cursor-pointer"
-                                        >
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-8 h-8 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                                                    <Users size={16} />
+                                        {canAccessGroupData && (
+                                            <button
+                                                type="button"
+                                                onClick={() => navigate('/verbali/membri')}
+                                                className="flex items-center justify-between p-3.5 rounded-xl border border-gray-150 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors text-left group cursor-pointer"
+                                            >
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-8 h-8 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                                                        <Users size={16} />
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-xs font-bold text-gray-900 dark:text-white">Membri & Approvazioni</p>
+                                                        <p className="text-[10px] text-gray-400">Censimento e sicurezza CoCa</p>
+                                                    </div>
                                                 </div>
-                                                <div>
-                                                    <p className="text-xs font-bold text-gray-900 dark:text-white">Membri & Approvazioni</p>
-                                                    <p className="text-[10px] text-gray-400">Censimento e sicurezza CoCa</p>
-                                                </div>
-                                            </div>
-                                            <ChevronRight size={16} className="text-gray-300 dark:text-gray-600 group-hover:translate-x-0.5 transition-transform" />
-                                        </button>
+                                                <ChevronRight size={16} className="text-gray-300 dark:text-gray-600 group-hover:translate-x-0.5 transition-transform" />
+                                            </button>
+                                        )}
 
                                         <button
                                             type="button"
@@ -855,8 +832,14 @@ export default function Settings() {
                                 </div>
                             </div>
 
+                            {!canAccessGroupData && (
+                                <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200">
+                                    Le esportazioni dei dati riservati di gruppo (verbali, lista d'attesa, storico, classifica, trasporti) sono disponibili solo per i capi con Comunità Capi attiva.
+                                </div>
+                            )}
+
                             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                {DOWNLOAD_OPTIONS.map(opt => (
+                                {(canAccessGroupData ? DOWNLOAD_OPTIONS : DOWNLOAD_OPTIONS.filter(opt => opt.key === 'luoghi')).map(opt => (
                                     <button
                                         key={opt.key}
                                         type="button"
@@ -886,7 +869,8 @@ export default function Settings() {
                             </button>
                         </div>
 
-                        {/* Backup automatico */}
+                        {/* Backup automatico — solo membri CoCa attiva */}
+                        {canAccessGroupData && (
                         <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-150 dark:border-gray-700/80 p-5 space-y-4 shadow-xs">
                             <div className="flex items-center justify-between gap-4">
                                 <div className="flex items-center gap-3">
@@ -1001,6 +985,7 @@ export default function Settings() {
                                 </div>
                             )}
                         </div>
+                        )}
                     </div>
                 );
 

@@ -1,12 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 import { RefreshCw, Loader2 } from 'lucide-react';
+import { purgeLegacyPwaCaches } from '@/lib/offline';
 
 const UpdateManager: React.FC = () => {
   const [checking, setChecking] = useState(true);
   const [updating, setUpdating] = useState(false);
 
   useEffect(() => {
+    // Rimuove attivamente cache PWA legacy (`orme-cache-*`) e cache API (`supabase-db-cache`)
+    purgeLegacyPwaCaches().catch(() => {});
+
     // Imposta un timeout di sicurezza per nascondere il messaggio di "Ricerca"
     // se il Service Worker non risponde o è già aggiornato
     const timer = setTimeout(() => {

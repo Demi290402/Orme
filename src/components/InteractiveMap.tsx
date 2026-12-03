@@ -8,6 +8,7 @@ import 'leaflet.markercluster';
 
 import { Location } from '@/types';
 import { extractCoordsFromMapsUrl, resolveLocationCoordinates } from '@/lib/geo';
+import { escapeHtml } from '@/lib/sanitize';
 import { MapPin, ChevronRight, Info } from 'lucide-react';
 
 interface InteractiveMapProps {
@@ -68,11 +69,16 @@ function buildPopupHtml(item: MappedLocation): string {
     if (loc.hasHeating) {
         badgesHtml += `<span class="inline-flex items-center gap-1 text-[10px] font-bold bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300 px-2 py-0.5 rounded-md border border-orange-200 dark:border-orange-800">🔥 Riscaldamento</span>`;
     }
+    const hasNonPotable = (loc.restrictions || []).some(r => r.toLowerCase().includes('acqua non potabile'));
     if (loc.hasWaterPoints) {
-        badgesHtml += `<span class="inline-flex items-center gap-1 text-[10px] font-bold bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300 px-2 py-0.5 rounded-md border border-cyan-200 dark:border-cyan-800">🚰 Punti d'acqua</span>`;
+        if (hasNonPotable) {
+            badgesHtml += `<span class="inline-flex items-center gap-1 text-[10px] font-bold bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300 px-2 py-0.5 rounded-md border border-red-200 dark:border-red-800">⚠️ Acqua non potabile</span>`;
+        } else {
+            badgesHtml += `<span class="inline-flex items-center gap-1 text-[10px] font-bold bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300 px-2 py-0.5 rounded-md border border-cyan-200 dark:border-cyan-800">🚰 Punti d'acqua</span>`;
+        }
     }
     if (loc.truckDistance) {
-        badgesHtml += `<span class="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 px-2 py-0.5 rounded-md border border-blue-200 dark:border-blue-800">🚚 ${loc.truckDistance}</span>`;
+        badgesHtml += `<span class="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 px-2 py-0.5 rounded-md border border-blue-200 dark:border-blue-800">🚚 ${escapeHtml(loc.truckDistance)}</span>`;
     }
 
     const estimatedNotice = item.isEstimated ? `
@@ -93,8 +99,8 @@ function buildPopupHtml(item: MappedLocation): string {
 
     return `
         <div class="p-2 font-sans w-56 text-gray-900 dark:text-gray-100">
-            <h4 class="font-black text-sm text-gray-900 dark:text-white mb-0.5 leading-tight">${loc.name}</h4>
-            <p class="text-[10px] text-gray-400 uppercase tracking-wider font-bold mb-2">${loc.commune}${loc.province ? ` (${loc.province})` : ''}, ${loc.region}</p>
+            <h4 class="font-black text-sm text-gray-900 dark:text-white mb-0.5 leading-tight">${escapeHtml(loc.name)}</h4>
+            <p class="text-[10px] text-gray-400 uppercase tracking-wider font-bold mb-2">${escapeHtml(loc.commune)}${loc.province ? ` (${escapeHtml(loc.province)})` : ''}, ${escapeHtml(loc.region)}</p>
             
             ${estimatedNotice}
 
@@ -109,7 +115,7 @@ function buildPopupHtml(item: MappedLocation): string {
 
             <button
                 type="button"
-                data-open-location="${loc.id}"
+                data-open-location="${escapeHtml(loc.id)}"
                 class="w-full text-center bg-scout-green hover:bg-scout-green-dark active:scale-[0.98] text-white text-xs font-bold py-2 rounded-xl shadow transition-all cursor-pointer select-none"
             >
                 Apri Scheda
@@ -402,7 +408,7 @@ export default function InteractiveMap({ locations }: InteractiveMapProps) {
                                                     {loc.name}
                                                 </p>
                                                 <p className="text-[9px] text-gray-400 font-semibold truncate uppercase tracking-wider">
-                                                    {loc.commune}, {loc.region}
+                                                    {loc.commune}{loc.province ? ` (${loc.province})` : ''}, {loc.region}
                                                 </p>
                                                 {item.isEstimated && (
                                                     <span className="text-[8px] font-bold text-amber-700 dark:text-amber-400">

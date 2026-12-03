@@ -1,0 +1,22 @@
+# Supabase project configuration — M0 Security Baseline (Orme)
+project_id = "orme"
+
+[api]
+enabled = true
+schemas = ["public"]
+extra_search_path = ["public"]
+max_rows = 1000
+
+[auth]
+enable_signup = true
+minimum_password_length = 8
+
+[storage]
+enabled = true
+file_size_limit = "5MiB"
+
+[functions.send-email-notification]
+verify_jwt = true
+
+[functions.akela-chat]
+verify_jwt = true

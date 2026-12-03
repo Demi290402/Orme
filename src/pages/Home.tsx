@@ -3,9 +3,9 @@ import {
     Search, Plus, X, Check, Clock, Tent, BedDouble, 
     Bus, MapPin, List, Map as MapIcon, SlidersHorizontal, 
     Home as HomeIcon, ChevronRight, Droplets, Flame, Utensils, 
-    Trees, Accessibility, ShieldCheck, WifiOff
+    Trees, Accessibility, ShieldCheck, WifiOff, AlertTriangle, RefreshCw
 } from 'lucide-react';
-import { getLocations, getUser, getUserLocationViews, getAllUsers } from '@/lib/data';
+import { getLocations, getUser, getUserLocationViews, getAllUsers, isActiveGroupMember } from '@/lib/data';
 import { Location, User as UserType } from '@/types';
 import LocationCard from '@/components/LocationCard';
 import InteractiveMap from '@/components/InteractiveMap';
@@ -69,15 +69,17 @@ const getInitialFilters = (): StoredLocationFilters => {
 
 type FilterModalTab = 'geography' | 'needs' | 'services' | 'activities' | 'staleness';
 
-export default function Home({ defaultView = 'list' }: HomeProps) {
+export default function Home({ defaultView }: HomeProps) {
     const [locations, setLocations] = useState<Location[]>([]);
+    const [isLoadingLocations, setIsLoadingLocations] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [initialFilters] = useState<StoredLocationFilters>(getInitialFilters);
 
     // Barra ricerca
     const [rawSearchTerm, setRawSearchTerm] = useState(() => initialFilters.searchTerm || '');
     const [debouncedSearchTerm, setDebouncedSearchTerm] = useState(() => initialFilters.searchTerm || '');
 
-    // Modalità vista (Elenco / Mappa)
+    // Modalità vista (Elenco / Mappa) — preserva sessionStorage su Back da scheda
     const [viewMode, setViewMode] = useState<'list' | 'map'>(() => defaultView || initialFilters.viewMode || 'list');
 
     // Stato modale filtri
@@ -183,7 +185,7 @@ export default function Home({ defaultView = 'list' }: HomeProps) {
             hasHeating ||
             hasDisabledAccess ||
             hasPoles ||
-            viewMode !== defaultView;
+            viewMode !== (defaultView || 'list');
 
         if (hasAnyActiveFilter) {
             const dataToSave: StoredLocationFilters = {
@@ -242,19 +244,34 @@ export default function Home({ defaultView = 'list' }: HomeProps) {
         }
     }, [locations.length]);
 
+    const loadCatalog = async (forceRefresh = false) => {
+        setIsLoadingLocations(true);
+        setLoadError(null);
+        try {
+            const list = await getLocations(forceRefresh, { throwOnError: true });
+            setLocations(list);
+        } catch {
+            setLoadError('Impossibile caricare il catalogo dei luoghi. Verifica la connessione e riprova.');
+        } finally {
+            setIsLoadingLocations(false);
+        }
+    };
+
     // Caricamento iniziale dati
     useEffect(() => {
-        getLocations().then(setLocations).catch(console.error);
+        loadCatalog(false);
         getUser().then(u => {
             setCurrentUser(u);
-            if (u && u.membershipStatus === 'attivo' && (u.groupId || u.groupName)) {
+            getUserLocationViews().then(setLocationViews).catch(() => {});
+            if (isActiveGroupMember(u)) {
                 getAllUsers().then(users => {
                     const pending = users.filter(usr => usr.membershipStatus === 'in_attesa');
                     setPendingCoCaUsers(pending);
-                }).catch(console.error);
+                }).catch(() => {});
             }
-        }).catch(console.error);
-        getUserLocationViews().then(setLocationViews).catch(console.error);
+        }).catch(() => {
+            setCurrentUser(null);
+        });
 
         const params = new URLSearchParams(window.location.search);
         if (params.get('transport') === 'true') {
@@ -487,7 +504,10 @@ export default function Home({ defaultView = 'list' }: HomeProps) {
             // 4. Servizi e dotazioni
             if (equippedKitchen && !loc.hasEquippedKitchen) return false;
             if (greenSpace && !loc.hasGreenSpace) return false;
-            if (waterPoints && !loc.hasWaterPoints) return false;
+            if (waterPoints) {
+                const isNonPotable = (loc.restrictions || []).some(r => r.toLowerCase().includes('acqua non potabile'));
+                if (!loc.hasWaterPoints || isNonPotable) return false;
+            }
             if (heating && !loc.hasHeating) return false;
             if (disabledAccess && !loc.hasDisabledAccess) return false;
             if (poles && !loc.hasPoles) return false;
@@ -767,7 +787,8 @@ export default function Home({ defaultView = 'list' }: HomeProps) {
                     )}
                 </button>
 
-                {/* Pullman & Trasporti */}
+                {/* Pullman & Trasporti (solo membri CoCa attiva) */}
+                {isActiveGroupMember(currentUser) && (
                 <button
                     type="button"
                     onClick={() => setShowTransportModal(true)}
@@ -777,10 +798,12 @@ export default function Home({ defaultView = 'list' }: HomeProps) {
                     <Bus size={16} className="text-scout-blue shrink-0" />
                     <span className="truncate">Pullman e trasporti</span>
                 </button>
+                )}
 
                 </div>
 
-                {/* Pullman & Trasporti su Smartphone: barra servizio distinta dai filtri (Legge della Somiglianza) */}
+                {/* Pullman & Trasporti su Smartphone (solo membri CoCa attiva) */}
+                {isActiveGroupMember(currentUser) && (
                 <button
                     type="button"
                     onClick={() => setShowTransportModal(true)}
@@ -793,6 +816,7 @@ export default function Home({ defaultView = 'list' }: HomeProps) {
                     </div>
                     <ChevronRight size={14} className="opacity-70 shrink-0" />
                 </button>
+                )}
             </div>
 
             {/* Chip dei Criteri Applicati (Vanno a capo naturalmente) */}
@@ -1096,8 +1120,33 @@ export default function Home({ defaultView = 'list' }: HomeProps) {
                         </div>
                     )}
 
+                    {/* Errore di rete / caricamento catalogo (distinto da Zero Risultati) */}
+                    {loadError && (
+                        <div role="alert" className="col-span-full flex flex-col items-center justify-center py-12 px-4 text-center bg-red-50/70 dark:bg-red-950/20 rounded-3xl border border-red-200 dark:border-red-800/60 space-y-4">
+                            <div className="w-14 h-14 rounded-2xl bg-red-100 dark:bg-red-900/40 flex items-center justify-center text-red-600 dark:text-red-400">
+                                <AlertTriangle size={28} />
+                            </div>
+                            <div className="max-w-md space-y-1">
+                                <h3 className="text-lg font-bold text-red-900 dark:text-red-200">
+                                    Errore di caricamento
+                                </h3>
+                                <p className="text-xs sm:text-sm text-red-700 dark:text-red-300">
+                                    {loadError}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => loadCatalog(true)}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-scout-green text-white text-xs font-bold hover:bg-scout-green-dark transition-all cursor-pointer"
+                            >
+                                <RefreshCw size={14} />
+                                Riprova
+                            </button>
+                        </div>
+                    )}
+
                     {/* Stato Vuoto (Zero Risultati) */}
-                    {filteredLocations.length === 0 && (
+                    {!loadError && !isLoadingLocations && filteredLocations.length === 0 && (
                         <div className="col-span-full flex flex-col items-center justify-center py-16 px-4 text-center bg-white dark:bg-gray-800 rounded-3xl border border-gray-200 dark:border-gray-700 space-y-4">
                             <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-750 flex items-center justify-center text-gray-400 dark:text-gray-500">
                                 <Search size={28} />
@@ -1151,8 +1200,8 @@ export default function Home({ defaultView = 'list' }: HomeProps) {
                 </div>
             )}
 
-            {/* Transport Directory Modal */}
-            {showTransportModal && (
+            {/* Transport Directory Modal (solo membri CoCa attiva) */}
+            {showTransportModal && isActiveGroupMember(currentUser) && (
                 <TransportModal onClose={() => setShowTransportModal(false)} />
             )}
 

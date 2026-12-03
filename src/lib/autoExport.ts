@@ -1,5 +1,5 @@
 import { formatTimeHHMM } from './utils';
-import { getLocations, getAllLocationHistory, getAllUsers } from './data';
+import { getLocations, getAllLocationHistory, getAllUsers, getUser, isActiveGroupMember } from './data';
 import { calculateAge, getClasseAttuale } from './listaAttesa';
 import * as XLSX from 'xlsx';
 
@@ -62,9 +62,9 @@ export function flattenResource(key: string, rawData: any[]): any[] {
                 Provincia: loc.province,
                 Comune: loc.commune,
                 Indirizzo: loc.address,
-                PostiLetto: loc.beds || 0,
-                PostiAccantonamento: loc.accantonamentoCapacity || 0,
-                Bagni: loc.bathrooms || 0,
+                PostiLetto: loc.beds ?? '',
+                PostiAccantonamento: loc.accantonamentoCapacity ?? '',
+                Bagni: loc.bathrooms ?? '',
                 Tende: loc.hasTents ? 'Sì' : 'No',
                 Refettorio: loc.hasRefectory ? 'Sì' : 'No',
                 ServizioRover: loc.hasRoverService ? 'Sì' : 'No',
@@ -259,6 +259,9 @@ export async function checkAndRunAutoExport(force: boolean = false): Promise<voi
 
         const prefs = JSON.parse(saved);
         if (!prefs.autoExport) return;
+
+        const currentUser = await getUser().catch(() => null);
+        if (!isActiveGroupMember(currentUser)) return;
 
         const configs = prefs.autoExportConfigs || {};
         const now = Date.now();

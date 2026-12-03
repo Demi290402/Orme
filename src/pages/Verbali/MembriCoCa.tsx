@@ -10,10 +10,10 @@ import {
     getVerbali, findOrphanedMemberIds, OrphanedMemberInfo 
 } from '@/lib/verbali';
 import { 
-    getUser, getAllUsers, getGroupPin, regenerateGroupPin, 
-    voteApproveMember, concludeMemberService, toggleCapoGruppoRole 
+    getUser, getAllUsers, listGroupInvites, createGroupInvite, revokeGroupInvite,
+    voteApproveMember, concludeMemberService, toggleCapoGruppoRole, reactivateGroupMember 
 } from '@/lib/data';
-import { MembroCoCa, User, Verbale } from '@/types';
+import { GroupInvite, MembroCoCa, User, Verbale } from '@/types';
 import { cn } from '@/lib/utils';
 import UserAvatar from '@/components/UserAvatar';
 import ShareAppModal from '@/components/ShareAppModal';
@@ -46,7 +46,9 @@ export default function MembriCoCaPage() {
     // Sicurezza & Accessi State
     const [currentUser, setCurrentUser] = useState<User | null>(null);
     const [registeredUsers, setRegisteredUsers] = useState<User[]>([]);
-    const [groupPin, setGroupPin] = useState<string | null>(null);
+    const [invites, setInvites] = useState<GroupInvite[]>([]);
+    const [freshInviteCode, setFreshInviteCode] = useState<string | null>(null);
+    const [creatingInvite, setCreatingInvite] = useState(false);
     const [copiedPin, setCopiedPin] = useState(false);
     const [loadingUsers, setLoadingUsers] = useState(true);
     const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
@@ -71,13 +73,12 @@ export default function MembriCoCaPage() {
             const orphans = findOrphanedMemberIds(v, m);
             setOrphanedMembers(orphans);
 
-            if (u && (u.groupId || u.groupName)) {
-                const targetGid = u.groupId || u.groupName || '';
-                const [pin, allU] = await Promise.all([
-                    getGroupPin(targetGid).catch(() => null),
+            if (u && u.groupId && u.membershipStatus === 'attivo') {
+                const [invList, allU] = await Promise.all([
+                    listGroupInvites().catch(() => []),
                     getAllUsers().catch(() => [])
                 ]);
-                setGroupPin(pin);
+                setInvites(invList);
                 setRegisteredUsers(allU);
             }
         } catch (err) {
@@ -195,23 +196,51 @@ export default function MembriCoCaPage() {
         });
     };
 
-    // Sicurezza & Accessi Handlers
+    // Sicurezza & Accessi Handlers (Inviti gestiti lato server con scadenza e rotazione)
     const handleCopyPin = () => {
-        if (!groupPin) return;
-        navigator.clipboard.writeText(groupPin);
+        if (!freshInviteCode) return;
+        navigator.clipboard.writeText(freshInviteCode);
         setCopiedPin(true);
         setTimeout(() => setCopiedPin(false), 2000);
     };
 
-    const handleRegeneratePin = async () => {
-        if (!currentUser?.groupId) return;
-        if (!confirm('Sei sicuro di voler rigenerare il PIN di gruppo? I vecchi inviti con il PIN precedente non saranno più validi.')) return;
+    const handleCreateInvite = async () => {
+        setCreatingInvite(true);
         try {
-            const newPin = await regenerateGroupPin(currentUser.groupId);
-            setGroupPin(newPin);
-            alert(`Nuovo PIN generato con successo: ${newPin}`);
+            const res = await createGroupInvite({ expiresInHours: 168, maxUses: 10 });
+            if (res.code) {
+                setFreshInviteCode(res.code);
+            }
+            const updatedInvites = await listGroupInvites();
+            setInvites(updatedInvites);
         } catch (err: any) {
-            alert(err.message || 'Errore durante la rigenerazione del PIN');
+            alert(err.message || 'Impossibile generare un nuovo codice invito.');
+        } finally {
+            setCreatingInvite(false);
+        }
+    };
+
+    const handleRevokeInvite = async (inviteId: string) => {
+        if (!confirm('Vuoi revocare questo codice invito? Non potrà più essere utilizzato.')) return;
+        try {
+            await revokeGroupInvite(inviteId);
+            const updatedInvites = await listGroupInvites();
+            setInvites(updatedInvites);
+        } catch (err: any) {
+            alert(err.message || 'Impossibile revocare il codice invito.');
+        }
+    };
+
+    const handleReactivateMember = async (targetUserId: string) => {
+        setActionLoadingId(targetUserId);
+        try {
+            await reactivateGroupMember(targetUserId);
+            const updated = await getAllUsers(true);
+            setRegisteredUsers(updated);
+        } catch (err: any) {
+            alert(err.message || 'Errore durante la riattivazione');
+        } finally {
+            setActionLoadingId(null);
         }
     };
 
@@ -680,43 +709,96 @@ export default function MembriCoCaPage() {
             {/* TAB 2: SICUREZZA COCA & ACCESSI */}
             {activeTab === 'sicurezza' && (
                 <div className="space-y-6 animate-in fade-in duration-200">
-                    {/* PIN Card */}
-                    <div className="bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent dark:from-emerald-950/40 p-5 md:p-6 rounded-3xl border border-emerald-500/20 space-y-3">
+                    {/* Server-Managed Invites Card */}
+                    <div className="bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent dark:from-emerald-950/40 p-5 md:p-6 rounded-3xl border border-emerald-500/20 space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
                                 <h3 className="font-black text-sm md:text-base text-gray-900 dark:text-white flex items-center gap-2">
                                     <KeyRound size={18} className="text-scout-green" />
-                                    Codice di Accesso CoCa (PIN di Gruppo)
+                                    Codici Invito CoCa (Scadenza e Rotazione)
                                 </h3>
                                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                                    I nuovi capi che inseriscono questo PIN accedono <strong>immediatamente</strong> alla Comunità Capi. Senza PIN, sono necessarie <strong>2 approvazioni</strong> da parte di capi attivi del gruppo.
+                                    I codici invito hanno validità 7 giorni (max 10 utilizzi) e sono protetti lato server. Senza invito, servono <strong>2 approvazioni</strong> da capi attivi.
                                 </p>
                             </div>
+                            {isCurrentCapoGruppo && (
+                                <button
+                                    type="button"
+                                    disabled={creatingInvite}
+                                    onClick={handleCreateInvite}
+                                    className="px-4 py-2.5 bg-scout-green text-white rounded-xl hover:bg-scout-green-dark transition-all shadow-xs cursor-pointer text-xs font-black flex items-center gap-2 shrink-0 disabled:opacity-50"
+                                >
+                                    <RefreshCw size={14} className={creatingInvite ? 'animate-spin' : ''} />
+                                    {creatingInvite ? 'Generazione...' : 'Genera Nuovo Invito'}
+                                </button>
+                            )}
+                        </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
-                                <div className="px-4 py-2 bg-white dark:bg-gray-900 border border-emerald-300 dark:border-emerald-700/60 rounded-2xl font-mono font-black text-base md:text-lg tracking-widest text-scout-green shadow-xs">
-                                    {groupPin || 'CARICAMENTO...'}
+                        {freshInviteCode && (
+                            <div className="p-3.5 rounded-2xl bg-white dark:bg-gray-900 border-2 border-emerald-400 dark:border-emerald-600 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="space-y-0.5">
+                                    <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase">
+                                        Nuovo codice invito (visibile una sola volta — copialo ora):
+                                    </p>
+                                    <p className="font-mono font-black text-xl tracking-widest text-scout-green select-all">
+                                        {freshInviteCode}
+                                    </p>
                                 </div>
                                 <button
                                     type="button"
                                     onClick={handleCopyPin}
-                                    className="p-2.5 bg-scout-green text-white rounded-xl hover:bg-scout-green-dark transition-all shadow-xs cursor-pointer"
-                                    title="Copia PIN"
+                                    className="px-3.5 py-2 bg-scout-green text-white rounded-xl hover:bg-scout-green-dark text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                                 >
-                                    {copiedPin ? <Check size={16} /> : <Copy size={16} />}
+                                    {copiedPin ? <Check size={14} /> : <Copy size={14} />}
+                                    {copiedPin ? 'Copiato!' : 'Copia Codice'}
                                 </button>
-                                {isCurrentCapoGruppo && (
-                                    <button
-                                        type="button"
-                                        onClick={handleRegeneratePin}
-                                        className="p-2.5 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 rounded-xl transition-all cursor-pointer"
-                                        title="Rigenera PIN (solo Capi Gruppo)"
-                                    >
-                                        <RefreshCw size={16} />
-                                    </button>
-                                )}
                             </div>
-                        </div>
+                        )}
+
+                        {invites.length > 0 && (
+                            <div className="space-y-2">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                                    Inviti registrati ({invites.length})
+                                </p>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {invites.map(inv => {
+                                        const isRevoked = Boolean(inv.revokedAt);
+                                        const isExpired = new Date(inv.expiresAt).getTime() < Date.now();
+                                        const isExhausted = inv.usesCount >= inv.maxUses;
+                                        const isActive = !isRevoked && !isExpired && !isExhausted;
+                                        return (
+                                            <div key={inv.id} className="p-3 rounded-xl bg-white/80 dark:bg-gray-900/60 border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2 text-xs">
+                                                <div className="min-w-0">
+                                                    <p className="font-mono font-black text-gray-800 dark:text-gray-200">
+                                                        {inv.codeHint}
+                                                    </p>
+                                                    <p className="text-[10px] text-gray-400">
+                                                        Usi: {inv.usesCount}/{inv.maxUses} · Scade: {new Date(inv.expiresAt).toLocaleDateString('it-IT')}
+                                                    </p>
+                                                </div>
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                    <span className={cn(
+                                                        "text-[9px] font-black px-2 py-0.5 rounded-full uppercase",
+                                                        isActive ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" : "bg-gray-100 text-gray-500 dark:bg-gray-800"
+                                                    )}>
+                                                        {isRevoked ? 'Revocato' : (isExpired ? 'Scaduto' : (isExhausted ? 'Esaurito' : 'Attivo'))}
+                                                    </span>
+                                                    {isCurrentCapoGruppo && isActive && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRevokeInvite(inv.id)}
+                                                            className="px-2 py-1 text-[10px] font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg cursor-pointer"
+                                                        >
+                                                            Revoca
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Share App Action Card */}
@@ -830,15 +912,17 @@ export default function MembriCoCaPage() {
                                                     </button>
                                                 )}
 
-                                                <button
-                                                    type="button"
-                                                    disabled={isSubmitting}
-                                                    onClick={() => handleConcludeService(u)}
-                                                    className="px-3.5 py-2 bg-gray-100 hover:bg-red-50 text-gray-500 hover:text-red-600 dark:bg-gray-700 dark:hover:bg-red-950/40 text-xs font-bold rounded-xl transition-all cursor-pointer"
-                                                    title="Rifiuta richiesta"
-                                                >
-                                                    Rifiuta
-                                                </button>
+                                                {isCurrentCapoGruppo && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={isSubmitting}
+                                                        onClick={() => handleConcludeService(u)}
+                                                        className="px-3.5 py-2 bg-gray-100 hover:bg-red-50 text-gray-500 hover:text-red-600 dark:bg-gray-700 dark:hover:bg-red-950/40 text-xs font-bold rounded-xl transition-all cursor-pointer"
+                                                        title="Rifiuta richiesta (solo Capi Gruppo)"
+                                                    >
+                                                        Rifiuta
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     );
@@ -933,7 +1017,7 @@ export default function MembriCoCaPage() {
                                         {isCurrentCapoGruppo && (
                                             <button
                                                 type="button"
-                                                onClick={() => handleVoteApprove(u.id)}
+                                                onClick={() => handleReactivateMember(u.id)}
                                                 className="px-2.5 py-1 bg-gray-200 dark:bg-gray-700 hover:bg-scout-green hover:text-white rounded-lg font-bold text-[10px] transition-all cursor-pointer"
                                             >
                                                 Riattiva in CoCa

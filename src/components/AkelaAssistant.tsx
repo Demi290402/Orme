@@ -4,10 +4,7 @@ import { X, Send, Sparkles, Maximize2, Minimize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { matchScoutKnowledge, scoutKnowledgeBase } from '@/lib/scoutKnowledge';
 import { getLocations } from '@/lib/data';
-import { getVerbali } from '@/lib/verbali';
-import { getEventi } from '@/lib/calendario';
-import { getListaAttesa, getClasseAttuale, calculateAge } from '@/lib/listaAttesa';
-import { askAkelaBot, AIMessage } from '@/lib/ai';
+import { askAkelaBot, AIMessage, isAkelaFeatureEnabled } from '@/lib/ai';
 import { useSmartwatch } from '@/hooks/useSmartwatch';
 
 interface Message {
@@ -46,29 +43,14 @@ export default function AkelaAssistant() {
 
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [input, setInput] = useState('');
-    const [userName, setUserName] = useState(() => localStorage.getItem('akela_user_name') || '');
-    const [customDict, setCustomDict] = useState<Record<string, string>>(() => {
-        try {
-            return JSON.parse(localStorage.getItem('akela_custom_dict') || '{}');
-        } catch {
-            return {};
-        }
-    });
+    const [userName, setUserName] = useState('');
+    const [customDict, setCustomDict] = useState<Record<string, string>>({});
     const [pendingLearning, setPendingLearning] = useState<{ term: string; definition: string } | null>(null);
     const [lastTopic, setLastTopic] = useState<string | null>(null);
     const [pendingRedirect, setPendingRedirect] = useState<{ path: string; label: string } | null>(null);
     const [messages, setMessages] = useState<Message[]>([]);
     const [isTyping, setIsTyping] = useState(false);
-    const [dailyRemaining, setDailyRemaining] = useState<number>(() => {
-        const saved = localStorage.getItem('akela_daily_remaining');
-        const savedDate = localStorage.getItem('akela_daily_date');
-        const today = new Date().toISOString().slice(0, 10);
-        if (savedDate === today && saved !== null) {
-            const parsed = Number(saved);
-            return isNaN(parsed) ? 25 : parsed;
-        }
-        return 25;
-    });
+    const [dailyRemaining, setDailyRemaining] = useState<number>(25);
     const dailyMax = 25;
     const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -115,205 +97,51 @@ export default function AkelaAssistant() {
     const handleDatabaseSearch = async (cleanQuery: string, rawQuery: string): Promise<{ reply: string; path?: string } | null> => {
         const clean = cleanQuery.toLowerCase();
         const has = (keywords: string[]) => keywords.some(k => clean.includes(k));
-        
-        // Extract terms
+
         const stopwords = ['cerca', 'trova', 'quando', 'abbiamo', 'abbiam', 'c\'e', 'c\'è', 'dov\'e', 'dov\'è', 'dove', 'si', 'trova', 'l\'uscita', 'l\'evento', 'l\'incontro', 'il', 'la', 'i', 'gli', 'le', 'un', 'uno', 'una', 'di', 'a', 'da', 'in', 'con', 'su', 'per', 'tra', 'fra', 'del', 'dello', 'della', 'dei', 'degli', 'delle', 'al', 'allo', 'alla', 'ai', 'agli', 'alle', 'dal', 'dallo', 'dalla', 'dai', 'dagli', 'dalle', 'nel', 'nello', 'nella', 'nei', 'negli', 'nelle', 'sul', 'sullo', 'sulla', 'sui', 'sugli', 'sulle', 'perche', 'come', 'chi', 'cosa'];
-        
+
         const searchTerms = rawQuery.toLowerCase()
             .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-            .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?]/g,"")
+            .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?]/g, "")
             .split(' ')
             .filter(t => t.length > 2 && !stopwords.includes(t));
-            
+
         if (searchTerms.length === 0) return null;
         const searchTermStr = searchTerms.join(' ');
 
         const isQuantitative = has(['quanti', 'quante', 'numero', 'totale', 'conteggio', 'somma']);
 
-        if (isQuantitative) {
-            // A. LISTA ATTESA QUANTITY
-            if (has(['bambin', 'iscrit', 'ragazz', 'figl', 'lista', 'attesa'])) {
-                try {
-                    setLastTopic('waitlist_quantity');
-                    const lista = await getListaAttesa();
-                    let filtered = lista;
-                    let filterDesc = 'in totale';
-                    
-                    if (has(['lc', 'l/c', 'lupett', 'coccinell', 'elementar', 'primari'])) {
-                        filtered = lista.filter(item => {
-                            const cl = getClasseAttuale(item).toLowerCase();
-                            return cl.includes('elem') || cl.includes('prim') || ['1a', '2a', '3a', '4a', '5a'].some(k => cl.includes(k));
-                        });
-                        filterDesc = 'della branca L/C (Lupetti e Coccinelle)';
-                    } else if (has(['eg', 'e/g', 'esplorator', 'guid', 'medi'])) {
-                        filtered = lista.filter(item => {
-                            const cl = getClasseAttuale(item).toLowerCase();
-                            return cl.includes('med') || ['1a media', '2a media', '3a media'].some(k => cl.includes(k));
-                        });
-                        filterDesc = 'della branca E/G (Esploratori e Guide)';
-                    } else if (has(['rs', 'r/s', 'rover', 'scolt'])) {
-                        filtered = lista.filter(item => {
-                            const cl = getClasseAttuale(item).toLowerCase();
-                            return cl.includes('rs') || cl.includes('rover') || cl.includes('scolt') || cl.includes('sup') || cl.includes('univ');
-                        });
-                        filterDesc = 'della branca R/S (Rover e Scolte)';
-                    }
-                    
-                    const count = filtered.length;
-                    return {
-                        reply: `🐺 Ho controllato la lista d'attesa! Ci sono **${count}** bambini/ragazzi registrati ${filterDesc}.\n\nVuoi verificare l'elenco completo? [REDIRECT: /lista-attesa]`,
-                        path: '/lista-attesa'
-                    };
-                } catch (e) {
-                    console.error("Errore conteggio lista attesa:", e);
-                }
-            }
-
-            // B. VERBALI QUANTITY
-            if (has(['verbale', 'verbali', 'riunion'])) {
-                try {
-                    setLastTopic('verbali_quantity');
-                    const verbali = await getVerbali();
-                    let filtered = verbali;
-                    let timeDesc = 'in totale';
-                    
-                    const yearMatch = clean.match(/\b(20\d{2})\b/);
-                    if (yearMatch) {
-                        const year = yearMatch[1];
-                        filtered = verbali.filter(v => v.data && v.data.startsWith(year));
-                        timeDesc = `nel ${year}`;
-                    } else if (has(['anno scorso', 'anno passato', 'scorso anno'])) {
-                        filtered = verbali.filter(v => v.data && v.data.startsWith('2025'));
-                        timeDesc = `l'anno scorso (nel 2025)`;
-                    } else if (has(['quest\'anno', 'anno in corso'])) {
-                        filtered = verbali.filter(v => v.data && v.data.startsWith('2026'));
-                        timeDesc = `quest'anno (nel 2026)`;
-                    }
-                    
-                    const count = filtered.length;
-                    return {
-                        reply: `🐺 Ho esaminato l'archivio dei verbali! Risultano scritti **${count}** verbali di Comunità Capi ${timeDesc}.\n\nTi porto all'elenco dei verbali... [REDIRECT: /verbali]`,
-                        path: '/verbali'
-                    };
-                } catch (e) {
-                    console.error("Errore conteggio verbali:", e);
-                }
-            }
-
-            // C. CALENDARIO QUANTITY
-            if (has(['event', 'attivita', 'uscit', 'pernott', 'incontro', 'incontri', 'calendario'])) {
-                try {
-                    setLastTopic('calendario_quantity');
-                    const eventi = await getEventi();
-                    let filtered = eventi;
-                    let branchDesc = 'complessivi';
-                    let timeDesc = '';
-                    
-                    if (has(['lc', 'l/c', 'lupett', 'coccinell'])) {
-                        filtered = filtered.filter(e => e.branca === 'L/C');
-                        branchDesc = 'della branca L/C';
-                    } else if (has(['eg', 'e/g', 'esplorator', 'guid'])) {
-                        filtered = filtered.filter(e => e.branca === 'E/G');
-                        branchDesc = 'della branca E/G';
-                    } else if (has(['rs', 'r/s', 'rover', 'scolt'])) {
-                        filtered = filtered.filter(e => e.branca === 'R/S');
-                        branchDesc = 'della branca R/S';
-                    } else if (has(['coca', 'co.ca.', 'capi'])) {
-                        filtered = filtered.filter(e => e.branca === 'CoCa');
-                        branchDesc = 'della Comunità Capi';
-                    } else if (has(['gruppo'])) {
-                        filtered = filtered.filter(e => e.branca === 'Gruppo');
-                        branchDesc = 'di Gruppo';
-                    }
-                    
-                    const yearMatch = clean.match(/\b(20\d{2})\b/);
-                    if (yearMatch) {
-                        const year = yearMatch[1];
-                        filtered = filtered.filter(e => e.dataInizio && e.dataInizio.startsWith(year));
-                        timeDesc = ` nel ${year}`;
-                    } else if (has(['anno scorso', 'anno passato', 'scorso anno'])) {
-                        filtered = filtered.filter(e => e.dataInizio && e.dataInizio.startsWith('2025'));
-                        timeDesc = ` l'anno scorso (nel 2025)`;
-                    } else if (has(['quest\'anno', 'anno in corso'])) {
-                        filtered = filtered.filter(e => e.dataInizio && e.dataInizio.startsWith('2026'));
-                        timeDesc = ` quest'anno (nel 2026)`;
-                    }
-                    
-                    const count = filtered.length;
-                    return {
-                        reply: `🐺 Ho contato gli appuntamenti sul calendario! Ci sono **${count}** eventi ${branchDesc}${timeDesc} registrati.\n\nTi porto al calendario di gruppo... [REDIRECT: /calendario]`,
-                        path: '/calendario'
-                    };
-                } catch (e) {
-                    console.error("Errore conteggio calendario:", e);
-                }
-            }
-
-            // D. LUOGHI QUANTITY
-            if (has(['luogh', 'camp', 'cas', 'struttur', 'bas'])) {
-                try {
-                    setLastTopic('locations_quantity');
-                    const locations = await getLocations();
-                    let filtered = locations;
-                    let filterDesc = 'in totale';
-                    
-                    const regions = ['lombardia', 'piemonte', 'liguria', 'toscana', 'veneto', 'emilia', 'lazio', 'campania', 'sicilia', 'sardegna', 'trentino', 'friuli', 'umbria', 'marche', 'abruzzo', 'molise', 'puglia', 'basilicata', 'calabria', 'valle d\'aosta', 'vda'];
-                    const foundRegion = regions.find(r => clean.includes(r));
-                    if (foundRegion) {
-                        const regName = foundRegion === 'vda' ? "valle d'aosta" : foundRegion;
-                        filtered = locations.filter(l => l.region.toLowerCase().includes(regName));
-                        filterDesc = `nella regione ${regName.charAt(0).toUpperCase() + regName.slice(1)}`;
-                    } else if (has(['posti letto', 'letto', 'dormire'])) {
-                        filtered = locations.filter(l => l.beds && l.beds > 0);
-                        filterDesc = 'con posti letto al coperto';
-                    } else if (has(['tende', 'posti tenda', 'campeggio'])) {
-                        filtered = locations.filter(l => l.hasTents);
-                        filterDesc = 'con area attrezzata per posti tenda';
-                    }
-                    
-                    const count = filtered.length;
-                    return {
-                        reply: `🐺 Ho scansionato la mappa delle Orme! Abbiamo **${count}** luoghi scout registrati ${filterDesc}.\n\nVuoi esplorarli sulla mappa? [REDIRECT: /]`,
-                        path: '/'
-                    };
-                } catch (e) {
-                    console.error("Errore conteggio luoghi:", e);
-                }
-            }
-        }
-
-        // 1. CALENDAR SEARCH (Intent: quando, data, ora, giorno, calendario, evento, uscita, riunione, attivita, impegno)
-        if (has(['quando', 'data', 'ora', 'giorno', 'calendario', 'evento', 'uscita', 'riunione', 'attivita', 'impegno'])) {
+        // Per tutela della privacy, Akela interroga SOLO il catalogo pubblico dei luoghi (mai lista d'attesa minori, verbali o dati privati di gruppo).
+        if (isQuantitative && has(['luogh', 'camp', 'cas', 'struttur', 'bas'])) {
             try {
-                setLastTopic('calendario');
-                const eventi = await getEventi();
-                const matches = eventi.filter(e => {
-                    const titleClean = e.titolo.toLowerCase();
-                    const noteClean = (e.note || '').toLowerCase();
-                    const luogoClean = (e.luogo || '').toLowerCase();
-                    return searchTerms.some(term => titleClean.includes(term) || noteClean.includes(term) || luogoClean.includes(term));
-                });
-                
-                if (matches.length > 0) {
-                    const list = matches.slice(0, 3).map(e => 
-                        `📅 **${e.titolo}**\n🗓️ Data: ${e.dataInizio}${e.oraInizio ? ` alle ore ${e.oraInizio}` : ''}\n📍 Luogo: ${e.luogo || 'Non indicato'}\n📝 Note: ${e.note || 'Nessuna nota'}`
-                    ).join('\n\n');
-                    return {
-                        reply: `🐺 Ho fiutato la pista del calendario! Ecco cosa ho trovato:\n\n${list}\n\nSe vuoi vedere il calendario completo clicca qui. [REDIRECT: /calendario]`,
-                        path: '/calendario'
-                    };
-                } else {
-                    return {
-                        reply: `🐺 Ho cercato lungo tutto il calendario di gruppo per "${searchTermStr}", ma non ho trovato alcun evento corrispondente. Se si tratta di un'attività in programma, puoi aggiungerla tu stesso al calendario! [REDIRECT: /calendario]`,
-                        path: '/calendario'
-                    };
+                setLastTopic('locations_quantity');
+                const locations = await getLocations();
+                let filtered = locations;
+                let filterDesc = 'in totale';
+
+                const regions = ['lombardia', 'piemonte', 'liguria', 'toscana', 'veneto', 'emilia', 'lazio', 'campania', 'sicilia', 'sardegna', 'trentino', 'friuli', 'umbria', 'marche', 'abruzzo', 'molise', 'puglia', 'basilicata', 'calabria', 'valle d\'aosta', 'vda'];
+                const foundRegion = regions.find(r => clean.includes(r));
+                if (foundRegion) {
+                    const regName = foundRegion === 'vda' ? "valle d'aosta" : foundRegion;
+                    filtered = locations.filter(l => l.region.toLowerCase().includes(regName));
+                    filterDesc = `nella regione ${regName.charAt(0).toUpperCase() + regName.slice(1)}`;
+                } else if (has(['posti letto', 'letto', 'dormire'])) {
+                    filtered = locations.filter(l => l.beds && l.beds > 0);
+                    filterDesc = 'con posti letto al coperto';
+                } else if (has(['tende', 'posti tenda', 'campeggio'])) {
+                    filtered = locations.filter(l => l.hasTents);
+                    filterDesc = 'con area attrezzata per posti tenda';
                 }
-            } catch (err) {
-                console.error("Errore ricerca calendario:", err);
+
+                return {
+                    reply: `🐺 Ho controllato il catalogo pubblico di Orme! Abbiamo **${filtered.length}** luoghi scout registrati ${filterDesc}.\n\nVuoi esplorarli sulla mappa? [REDIRECT: /]`,
+                    path: '/'
+                };
+            } catch {
+                return null;
             }
         }
 
-        // 2. LOCATION SEARCH (Intent: dove, rifugio, base, campo, posto, luogo, accantonamento)
         if (has(['dove', 'posto', 'luogo', 'campo', 'struttura', 'base', 'rifugio', 'accantonamento', 'censito', 'cerca', 'trova'])) {
             try {
                 setLastTopic('locations');
@@ -325,116 +153,37 @@ export default function AkelaAssistant() {
                     const notesClean = (l.quickNote || '').toLowerCase();
                     return searchTerms.some(term => nameClean.includes(term) || townClean.includes(term) || regionClean.includes(term) || notesClean.includes(term));
                 });
-                
+
                 if (matches.length > 0) {
                     const bestMatch = matches[0];
+                    const bedsText = bestMatch.beds != null ? String(bestMatch.beds) : 'N/D';
+                    const accText = bestMatch.accantonamentoCapacity != null ? String(bestMatch.accantonamentoCapacity) : 'N/D';
                     return {
-                        reply: `🐺 Ho trovato il luogo perfetto nella nostra mappa delle Orme!\n\n📍 **${bestMatch.name}** (${bestMatch.commune || 'Comune non indicato'}, ${bestMatch.region})\n🛏️ Posti letto: ${bestMatch.beds || 0} | 🏠 Accantonamento: ${bestMatch.accantonamentoCapacity || 0} | ⛺ Posti tenda: ${bestMatch.hasTents ? 'Disponibili' : 'Non disponibili'}\n📝 Note rapide: ${bestMatch.quickNote || 'Nessuna nota'}\n\nTi porto al dettaglio del luogo... [REDIRECT: /location/${bestMatch.id}]`,
+                        reply: `🐺 Ho trovato questo luogo nel catalogo pubblico!\n\n📍 **${bestMatch.name}** (${bestMatch.commune || 'Comune non indicato'}, ${bestMatch.region})\n🛏️ Posti letto: ${bedsText} | 🏠 Accantonamento: ${accText} | ⛺ Tende: ${bestMatch.hasTents ? 'Disponibili' : 'Non disponibili'}\n\nTi porto alla scheda del luogo... [REDIRECT: /location/${bestMatch.id}]`,
                         path: `/location/${bestMatch.id}`
                     };
-                } else {
-                    return {
-                        reply: `🐺 Ho cercato nella mappa delle Orme per "${searchTermStr}", ma non ho trovato nessun luogo corrispondente. Se conosci questa base scout, puoi censirla tu stesso per allargare la nostra mappa! [REDIRECT: /add]`,
-                        path: '/add'
-                    };
                 }
-            } catch (err) {
-                console.error("Errore ricerca luoghi:", err);
+            } catch {
+                return null;
             }
         }
 
-        // 3. WAITLIST SEARCH (Intent: bambino, cognome, iscritto, lista)
-        if (has(['bambin', 'iscritto', 'iscritti', 'lista', 'attesa', 'richiesta', 'genitore', 'cognome'])) {
-            try {
-                setLastTopic('waitlist');
-                const lista = await getListaAttesa();
-                const matches = lista.filter(item => {
-                    const nomeClean = item.nomeRagazzo.toLowerCase();
-                    const cognomeClean = item.cognomeRagazzo.toLowerCase();
-                    const genitoreClean = (item.nomeGenitore || '').toLowerCase();
-                    const noteClean = (item.note || '').toLowerCase();
-                    return searchTerms.some(term => nomeClean.includes(term) || cognomeClean.includes(term) || genitoreClean.includes(term) || noteClean.includes(term));
-                });
-                
-                if (matches.length > 0) {
-                    const list = matches.slice(0, 3).map(item => {
-                        const age = calculateAge(item.dataNascita);
-                        const cl = getClasseAttuale(item);
-                        const origNotice = cl !== item.classe ? `, iscr. in ${item.classe}` : '';
-                        return `👦 **${item.nomeRagazzo} ${item.cognomeRagazzo}** (${age} anni - Classe attuale: ${cl}${origNotice})\n📞 Genitore: ${item.nomeGenitore} (${item.telefonoGenitore})\n📝 Note: ${item.note || 'Nessuna nota'}`;
-                    }).join('\n\n');
-                    return {
-                        reply: `🐺 Ho cercato nel registro della lista d'attesa! Ecco chi corrisponde a "${searchTermStr}":\n\n${list}\n\nTi reindirizzo alla gestione iscrizioni. [REDIRECT: /lista-attesa]`,
-                        path: '/lista-attesa'
-                    };
-                } else {
-                    return {
-                        reply: `🐺 Ho controllato la lista d'attesa, ma non ho trovato nessun iscritto corrispondente a "${searchTermStr}". Puoi verificare l'elenco completo o inserire una nuova richiesta di iscrizione. [REDIRECT: /lista-attesa]`,
-                        path: '/lista-attesa'
-                    };
-                }
-            } catch (err) {
-                console.error("Errore ricerca lista attesa:", err);
-            }
-        }
-
-        // 4. MINUTES SEARCH (Intent: verbale, verbali, delibera, ordine del giorno, odg)
-        if (has(['verbale', 'verbali', 'odg', 'ordine del giorno', 'delibera', 'riunione', 'coca', 'co.ca.'])) {
-            try {
-                setLastTopic('verbali');
-                const verbali = await getVerbali();
-                const matches = verbali.filter(v => {
-                    const odgClean = v.odg.map(o => `${o.titolo} ${o.contenuto} ${o.note || ''}`).join(' ').toLowerCase();
-                    const titleClean = v.titolo.toLowerCase();
-                    const dataClean = (v.data || '').toLowerCase();
-                    const decisioniClean = (v.postiAzione || []).map(p => p.cosa.toLowerCase()).join(' ');
-                    const noteClean = (v.varie || '').toLowerCase();
-                    return searchTerms.some(term => titleClean.includes(term) || odgClean.includes(term) || dataClean.includes(term) || decisioniClean.includes(term) || noteClean.includes(term));
-                });
-                
-                if (matches.length > 0) {
-                    const list = matches.slice(0, 3).map(v =>
-                        `📝 **Verbale del ${v.data}**: "${v.titolo}"\n📌 ODG Principale: ${v.odg[0]?.titolo || 'Nessuno'}\n📝 Note varie: ${v.varie || 'Nessuna nota'}`
-                    ).join('\n\n');
-                    return {
-                        reply: `🐺 Ho trovato questi verbali nell'archivio CoCa che corrispondono a "${searchTermStr}":\n\n${list}\n\nTi porto all'elenco dei verbali... [REDIRECT: /verbali]`,
-                        path: '/verbali'
-                    };
-                } else {
-                    return {
-                        reply: `🐺 Ho scansionato l'archivio dei verbali di CoCa, ma non ho trovato traccia di "${searchTermStr}". Puoi consultare l'elenco completo o scrivere un nuovo verbale. [REDIRECT: /verbali]`,
-                        path: '/verbali'
-                    };
-                }
-            } catch (err) {
-                console.error("Errore ricerca verbali:", err);
-            }
-        }
-
-        // 5. GLOBAL FALLBACK SEARCH (search name in locations/eventi directly)
+        // Ricerca globale esclusivamente sul catalogo pubblico dei luoghi
         try {
-            const [eventi, locations] = await Promise.all([getEventi(), getLocations()]);
-            const eventMatches = eventi.filter(e => e.titolo.toLowerCase().includes(searchTermStr));
+            const locations = await getLocations();
             const locMatches = locations.filter(l => l.name.toLowerCase().includes(searchTermStr));
-            
             if (locMatches.length > 0) {
                 setLastTopic('locations');
                 const bestMatch = locMatches[0];
+                const bedsText = bestMatch.beds != null ? String(bestMatch.beds) : 'N/D';
+                const accText = bestMatch.accantonamentoCapacity != null ? String(bestMatch.accantonamentoCapacity) : 'N/D';
                 return {
-                    reply: `🐺 Ho trovato questo luogo con lo stesso nome!\n\n📍 **${bestMatch.name}** (${bestMatch.commune || 'Comune non specificato'})\n🛏️ Posti letto: ${bestMatch.beds || 0} | 🏠 Accantonamento: ${bestMatch.accantonamentoCapacity || 0} | ⛺ Posti tenda: ${bestMatch.hasTents ? 'Sì' : 'No'}\n\nTi porto al dettaglio... [REDIRECT: /location/${bestMatch.id}]`,
+                    reply: `🐺 Ho trovato questo luogo nel catalogo pubblico!\n\n📍 **${bestMatch.name}** (${bestMatch.commune || 'Comune non specificato'})\n🛏️ Posti letto: ${bedsText} | 🏠 Accantonamento: ${accText} | ⛺ Tende: ${bestMatch.hasTents ? 'Sì' : 'No'}\n\nTi porto al dettaglio... [REDIRECT: /location/${bestMatch.id}]`,
                     path: `/location/${bestMatch.id}`
                 };
             }
-            if (eventMatches.length > 0) {
-                setLastTopic('calendario');
-                const bestMatch = eventMatches[0];
-                return {
-                    reply: `🐺 Ho trovato questo evento nel calendario di gruppo!\n\n📅 **${bestMatch.titolo}** (${bestMatch.dataInizio})\n📍 Luogo: ${bestMatch.luogo || 'Non indicato'}\n\nTi porto al calendario... [REDIRECT: /calendario]`,
-                    path: '/calendario'
-                };
-            }
-        } catch (e) {
-            console.error("Errore ricerca globale fallback:", e);
+        } catch {
+            return null;
         }
 
         return null;
@@ -870,10 +619,8 @@ export default function AkelaAssistant() {
 
                 const botRes = await askAkelaBot(historyPayload, textToSend);
 
-                // Update remaining quota
+                // Aggiorna la quota autorevole restituita dal server (solo in memoria)
                 setDailyRemaining(botRes.remainingDaily);
-                localStorage.setItem('akela_daily_remaining', String(botRes.remainingDaily));
-                localStorage.setItem('akela_daily_date', new Date().toISOString().slice(0, 10));
 
                 const akelaMsg: Message = {
                     id: crypto.randomUUID(),
@@ -893,17 +640,23 @@ export default function AkelaAssistant() {
                 }
                 return;
             } catch (aiErr: any) {
-                console.warn('Avviso: fallback locale attivo a causa di errore Edge Function:', aiErr);
-                if (aiErr?.message?.includes('QUOTA_EXCEEDED') || aiErr?.message?.includes('esaurito')) {
+                const msg = String(aiErr?.message || '');
+                if (msg.includes('limite giornaliero') || msg.includes('QUOTA_EXCEEDED') || msg.includes('esaurito')) {
                     setDailyRemaining(0);
-                    localStorage.setItem('akela_daily_remaining', '0');
-                    localStorage.setItem('akela_daily_date', new Date().toISOString().slice(0, 10));
-                    const akelaMsg: Message = {
+                    setMessages(prev => [...prev, {
                         id: crypto.randomUUID(),
                         sender: 'akela',
-                        text: "🐺 La caccia per oggi è terminata, fratellino! Ho camminato a lungo sul sentiero e ora riposo alla rupe del consiglio. I miei lupi ricaricheranno le energie per domani: torna pure a trovarmi dopo la mezzanotte!"
-                    };
-                    setMessages(prev => [...prev, akelaMsg]);
+                        text: "🐺 Hai raggiunto il limite giornaliero di messaggi per Akela. Torna domani!"
+                    }]);
+                    setIsTyping(false);
+                    return;
+                }
+                if (msg.includes('disabilitato') || msg.includes('Comunità Capi attiva')) {
+                    setMessages(prev => [...prev, {
+                        id: crypto.randomUUID(),
+                        sender: 'akela',
+                        text: msg
+                    }]);
                     setIsTyping(false);
                     return;
                 }
@@ -942,7 +695,6 @@ export default function AkelaAssistant() {
                 if (nameMatch && nameMatch[1]) {
                     const rawName = textToSend.substring(textToSend.toLowerCase().indexOf(nameMatch[1].toLowerCase())).trim();
                     const formattedName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
-                    localStorage.setItem('akela_user_name', formattedName);
                     setUserName(formattedName);
                 }
             }
@@ -1074,7 +826,7 @@ export default function AkelaAssistant() {
         }, 500);
     };
 
-    if (isSmartwatch || isEditorPage) return null;
+    if (!isAkelaFeatureEnabled() || isSmartwatch || isEditorPage) return null;
 
     return (
         <>
@@ -1261,7 +1013,6 @@ export default function AkelaAssistant() {
                                                     [pendingLearning.term.toLowerCase().trim()]: pendingLearning.definition
                                                 };
                                                 setCustomDict(updatedDict);
-                                                localStorage.setItem('akela_custom_dict', JSON.stringify(updatedDict));
                                                 
                                                 const confirmationMsg: Message = {
                                                     id: crypto.randomUUID(),

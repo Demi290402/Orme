@@ -33,22 +33,9 @@ export default defineConfig({
       workbox: {
         maximumFileSizeToCacheInBytes: 8000000,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/.*\.supabase\.(co|in)\/rest\/v1\/.*/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'supabase-db-cache',
-              expiration: {
-                maxEntries: 50,
-                maxAgeSeconds: 60 * 60 * 24 * 7 // 1 settimana
-              },
-              cacheableResponse: {
-                statuses: [0, 200]
-              }
-            }
-          }
-        ]
+        cleanupOutdatedCaches: true,
+        // Nessuna cache Workbox per /rest/v1/* o /functions/v1/* (evita persistenza di dati privati)
+        runtimeCaching: []
       }
     })
   ],

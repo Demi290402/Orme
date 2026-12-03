@@ -1,19 +1,40 @@
 import { supabase } from './supabase';
-import { InventarioLuogo, InventarioAttrezzo } from '@/types';
-import { getUser, ensureFreshAuthSession } from './data';
-import { isOnline, getCachedData, setCachedData } from './offline';
+import { InventarioLuogo, InventarioAttrezzo, EventoAttrezzoRelation } from '@/types';
+import { getUser, ensureFreshAuthSession, isActiveGroupMember } from './data';
+import { isOnline } from './offline';
 import { addPointsWithStats } from './gamification';
 
-// =====================================================
-// UTILS: IMAGE COMPRESSION
-// =====================================================
+export const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+export const MAX_INVENTORY_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MiB
+export const SIGNED_URL_TTL_SECONDS = 900; // 15 minuti
+const STORAGE_REF_PREFIX = 'storage://inventario_immagini/';
 
 /**
- * Resizes and compresses an image on the client side using Canvas API.
- * Downscales the image so the maximum dimension is 600px (preserving aspect ratio)
- * and compresses it to a JPEG blob with the specified quality.
+ * Validates file MIME type and size before processing or upload.
  */
-export async function resizeAndCompressImage(file: File, maxWidth = 600, maxHeight = 600, quality = 0.75): Promise<Blob> {
+export function validateInventoryImageFile(file: Blob): void {
+    if (!file || file.size === 0) {
+        throw new Error('File immagine vuoto.');
+    }
+    if (file.size > MAX_INVENTORY_IMAGE_BYTES) {
+        throw new Error('Immagine troppo grande (massimo 5 MB).');
+    }
+    if (file.type && !ALLOWED_IMAGE_MIME_TYPES.has(file.type.toLowerCase())) {
+        throw new Error('Formato file non consentito. Usa JPEG, PNG o WebP.');
+    }
+}
+
+/**
+ * Resizes and re-encodes an image via Canvas (JPEG), stripping EXIF/GPS/camera metadata.
+ */
+export async function resizeAndCompressImage(
+    file: File,
+    maxWidth = 600,
+    maxHeight = 600,
+    quality = 0.75
+): Promise<Blob> {
+    validateInventoryImageFile(file);
+
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.readAsDataURL(file);
@@ -25,17 +46,14 @@ export async function resizeAndCompressImage(file: File, maxWidth = 600, maxHeig
                 let width = img.width;
                 let height = img.height;
 
-                // Calculate new dimensions keeping aspect ratio
                 if (width > height) {
                     if (width > maxWidth) {
                         height = Math.round((height * maxWidth) / width);
                         width = maxWidth;
                     }
-                } else {
-                    if (height > maxHeight) {
-                        width = Math.round((width * maxHeight) / height);
-                        height = maxHeight;
-                    }
+                } else if (height > maxHeight) {
+                    width = Math.round((width * maxHeight) / height);
+                    height = maxHeight;
                 }
 
                 canvas.width = width;
@@ -47,179 +65,191 @@ export async function resizeAndCompressImage(file: File, maxWidth = 600, maxHeig
                     return;
                 }
 
-                // Draw image on canvas
+                // Re-encoding on canvas strips all EXIF / GPS / camera metadata
                 ctx.drawImage(img, 0, 0, width, height);
 
-                // Convert to JPEG blob
                 canvas.toBlob(
                     (blob) => {
                         if (blob) {
                             resolve(blob);
                         } else {
-                            reject(new Error('Failed to compress image to Blob'));
+                            reject(new Error('Impossibile comprimere l\'immagine'));
                         }
                     },
                     'image/jpeg',
                     quality
                 );
             };
-            img.onerror = (err) => reject(err);
+            img.onerror = () => reject(new Error('Immagine non valida'));
         };
-        reader.onerror = (err) => reject(err);
+        reader.onerror = () => reject(new Error('Errore lettura file'));
     });
 }
 
 /**
- * Converts a Blob to a base64 Data URL string
+ * Uploads an image to the PRIVATE bucket `inventario_immagini` under `<canonicalGroupId>/<uuid>.jpg`.
+ * - Enforces active canonical group membership, MIME allowlist, and 5 MB limit.
+ * - Never falls back to base64 and never uses public URLs.
+ * - Returns an opaque storage reference (`storage://inventario_immagini/<groupId>/<uuid>.jpg`).
  */
-export function blobToBase64(blob: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-    });
+export async function uploadAttrezzoImage(file: Blob, _originalName: string): Promise<string> {
+    if (!isOnline()) {
+        throw new Error('Connettiti a Internet per caricare immagini nell\'inventario.');
+    }
+
+    validateInventoryImageFile(file);
+
+    const currentUser = await getUser();
+    if (!isActiveGroupMember(currentUser) || !currentUser.groupId) {
+        throw new Error('Solo i capi con Comunità Capi attiva possono caricare allegati di gruppo.');
+    }
+
+    const groupId = String(currentUser.groupId).trim();
+    const objectName = `${groupId}/${crypto.randomUUID()}.jpg`;
+    const contentType =
+        file.type && ALLOWED_IMAGE_MIME_TYPES.has(file.type.toLowerCase())
+            ? file.type.toLowerCase()
+            : 'image/jpeg';
+
+    const { data, error } = await supabase.storage
+        .from('inventario_immagini')
+        .upload(objectName, file, {
+            contentType,
+            cacheControl: '300',
+            upsert: false,
+        });
+
+    if (error || !data?.path) {
+        throw new Error('Caricamento immagine non riuscito o non autorizzato.');
+    }
+
+    return `${STORAGE_REF_PREFIX}${data.path}`;
 }
 
-// =====================================================
-// STORAGE: UPLOAD IMAGES
-// =====================================================
+/**
+ * Extracts a private storage path from either `storage://inventario_immagini/...`
+ * or an existing signed/public Supabase Storage URL so temporary tokens are never persisted in DB.
+ */
+export function extractStorageObjectPath(imageRef?: string | null): string | null {
+    if (!imageRef || typeof imageRef !== 'string') return null;
+    const trimmed = imageRef.trim();
+    if (!trimmed) return null;
+
+    if (trimmed.startsWith(STORAGE_REF_PREFIX)) {
+        return trimmed.slice(STORAGE_REF_PREFIX.length);
+    }
+
+    const match = trimmed.match(/\/storage\/v1\/object\/(?:sign|public|authenticated)\/inventario_immagini\/([^?]+)/i);
+    if (match && match[1]) {
+        return decodeURIComponent(match[1]);
+    }
+    return null;
+}
+
+export function normalizeStoredImageRef(imageRef?: string | null): string {
+    if (!imageRef) return '';
+    const path = extractStorageObjectPath(imageRef);
+    if (path) return `${STORAGE_REF_PREFIX}${path}`;
+    return '';
+}
 
 /**
- * Uploads a compressed image blob to Supabase storage bucket 'inventario_immagini'.
- * If the upload fails (e.g. bucket doesn't exist yet), it returns the base64 data url as a fallback.
+ * Generates a short-lived signed URL (15 min TTL) for a private group inventory image.
  */
-export async function uploadAttrezzoImage(file: Blob, originalName: string): Promise<string> {
+export async function resolveAttrezzoImageUrl(imageRef?: string | null): Promise<string> {
+    if (!imageRef) return '';
+    const objectPath = extractStorageObjectPath(imageRef);
+    if (!objectPath) return '';
+
     try {
-        const sanitizedPath = `attrezzi/${Date.now()}_${originalName.replace(/[^a-zA-Z0-9.]/g, '_')}`;
-        
         const { data, error } = await supabase.storage
             .from('inventario_immagini')
-            .upload(sanitizedPath, file, {
-                contentType: 'image/jpeg',
-                cacheControl: '3600',
-                upsert: true
-            });
+            .createSignedUrl(objectPath, SIGNED_URL_TTL_SECONDS);
 
-        if (error) {
-            console.warn('Storage upload error, falling back to base64:', error.message);
-            return await blobToBase64(file);
-        }
-
-        // Get public URL
-        const { data: publicUrlData } = supabase.storage
-            .from('inventario_immagini')
-            .getPublicUrl(data.path);
-
-        return publicUrlData.publicUrl;
-    } catch (e: any) {
-        console.warn('Image upload exception, falling back to base64:', e);
-        return await blobToBase64(file);
+        if (error || !data?.signedUrl) return '';
+        return data.signedUrl;
+    } catch {
+        return '';
     }
 }
 
 // =====================================================
-// CRUD: INVENTARIO LUOGHI
+// CRUD: INVENTARIO LUOGHI (solo gruppo canonico attivo, ZERO cache condivisa)
 // =====================================================
 
 export async function getInventarioLuoghi(forceRefresh = false): Promise<InventarioLuogo[]> {
-    let cacheKey = 'inventario_luoghi';
+    if (!isOnline()) return [];
     try {
-        if (isOnline()) {
-            await ensureFreshAuthSession(forceRefresh);
-        }
-
+        await ensureFreshAuthSession(forceRefresh);
         const currentUser = await getUser(undefined, forceRefresh).catch(() => null);
-        if (!currentUser) return [];
+        if (!isActiveGroupMember(currentUser) || !currentUser?.groupId) return [];
 
-        const userGroupId = currentUser.groupId ? String(currentUser.groupId).trim() : '';
-        const userGroupName = currentUser.groupName ? String(currentUser.groupName).trim() : '';
-        if (!userGroupId && !userGroupName) return [];
+        const userGroupId = String(currentUser.groupId).trim();
 
-        cacheKey = `inventario_luoghi_${userGroupId || userGroupName}`;
+        const { data, error } = await supabase
+            .from('inventario_luoghi')
+            .select('*')
+            .eq('group_id', userGroupId)
+            .order('name', { ascending: true });
 
-        if (!isOnline()) {
-            const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('inventario_luoghi');
-            if (cached) return cached.map(mapDbLuogoToLuogo);
-            return [];
-        }
-
-        let query = supabase.from('inventario_luoghi').select('*');
-        const orClauses: string[] = [];
-        if (userGroupId) orClauses.push(`group_id.eq.${userGroupId}`);
-        if (userGroupName && userGroupName !== userGroupId) orClauses.push(`group_id.eq.${userGroupName}`);
-
-        if (orClauses.length > 0) {
-            query = query.or(orClauses.join(','));
-        }
-
-        const { data, error } = await query.order('name', { ascending: true });
         if (error) throw error;
 
-        // Auto-seed if empty
         if (!data || data.length === 0) {
             const defaultLuoghi = [
-                { group_id: userGroupId || userGroupName, name: 'Sede', color: '#4CAF50', icon: 'Home', description: 'Sede di Gruppo' },
-                { group_id: userGroupId || userGroupName, name: 'Magazzino', color: '#8B4513', icon: 'Archive', description: 'Magazzino Materiali' }
+                { group_id: userGroupId, name: 'Sede', color: '#4CAF50', icon: 'Home', description: 'Sede di Gruppo' },
+                { group_id: userGroupId, name: 'Magazzino', color: '#8B4513', icon: 'Archive', description: 'Magazzino Materiali' },
             ];
-
             const { data: seeded, error: seedError } = await supabase
                 .from('inventario_luoghi')
                 .insert(defaultLuoghi)
                 .select();
-
-            if (seedError) {
-                console.error('Error seeding default inventory locations:', seedError);
-                return [];
-            }
-            const res = (seeded || []).map(mapDbLuogoToLuogo);
-            setCachedData(cacheKey, seeded);
-            setCachedData('inventario_luoghi', seeded);
-            return res;
+            if (seedError) return [];
+            return (seeded || []).map(mapDbLuogoToLuogo);
         }
 
-        setCachedData(cacheKey, data);
-        setCachedData('inventario_luoghi', data);
         return data.map(mapDbLuogoToLuogo);
-    } catch (error) {
-        console.error('Error fetching inventario luoghi:', error);
-        const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('inventario_luoghi');
-        if (cached) return cached.map(mapDbLuogoToLuogo);
+    } catch {
         return [];
     }
 }
 
-export async function addInventarioLuogo(luogo: Omit<InventarioLuogo, 'id' | 'groupId'>): Promise<InventarioLuogo | null> {
+export async function addInventarioLuogo(
+    luogo: Omit<InventarioLuogo, 'id' | 'groupId'>
+): Promise<InventarioLuogo | null> {
+    if (!isOnline()) return null;
     try {
         const currentUser = await getUser();
-        if (!currentUser.groupId) throw new Error('User has no group associated');
+        if (!isActiveGroupMember(currentUser) || !currentUser.groupId) {
+            throw new Error('Solo i capi con Comunità Capi attiva possono modificare l\'inventario.');
+        }
 
         const { data, error } = await supabase
             .from('inventario_luoghi')
             .insert({
-                group_id: currentUser.groupId,
+                group_id: String(currentUser.groupId),
                 name: luogo.name,
                 description: luogo.description || '',
                 color: luogo.color || '#4CAF50',
-                icon: luogo.icon || 'MapPin'
+                icon: luogo.icon || 'MapPin',
             })
             .select()
             .single();
 
         if (error) throw error;
 
-        // Earn 2 points for configuration changes
         await addPointsWithStats(2, { inventoryUpdates: 1 });
-
         return mapDbLuogoToLuogo(data);
-    } catch (error) {
-        console.error('Error adding inventario luogo:', error);
+    } catch {
         return null;
     }
 }
 
 export async function updateInventarioLuogo(luogo: InventarioLuogo): Promise<InventarioLuogo | null> {
+    if (!isOnline()) return null;
     try {
+        const currentUser = await getUser();
+        if (!isActiveGroupMember(currentUser)) return null;
+
         const { data, error } = await supabase
             .from('inventario_luoghi')
             .update({
@@ -227,7 +257,7 @@ export async function updateInventarioLuogo(luogo: InventarioLuogo): Promise<Inv
                 description: luogo.description || '',
                 color: luogo.color,
                 icon: luogo.icon,
-                updated_at: new Date().toISOString()
+                updated_at: new Date().toISOString(),
             })
             .eq('id', luogo.id)
             .select()
@@ -236,119 +266,114 @@ export async function updateInventarioLuogo(luogo: InventarioLuogo): Promise<Inv
         if (error) throw error;
 
         await addPointsWithStats(2, { inventoryUpdates: 1 });
-
         return mapDbLuogoToLuogo(data);
-    } catch (error) {
-        console.error('Error updating inventario luogo:', error);
+    } catch {
         return null;
     }
 }
 
 export async function deleteInventarioLuogo(id: string): Promise<boolean> {
+    if (!isOnline()) return false;
     try {
-        // Safe delete: database will set NULL to luogo_id of referencing tools
-        const { error } = await supabase
-            .from('inventario_luoghi')
-            .delete()
-            .eq('id', id);
+        const currentUser = await getUser();
+        if (!isActiveGroupMember(currentUser)) return false;
 
+        const { error } = await supabase.from('inventario_luoghi').delete().eq('id', id);
         if (error) throw error;
         return true;
-    } catch (error) {
-        console.error('Error deleting inventario luogo:', error);
+    } catch {
         return false;
     }
 }
 
 // =====================================================
-// CRUD: INVENTARIO ATTREZZI
+// CRUD: INVENTARIO ATTREZZI (signed URLs a breve durata)
 // =====================================================
 
 export async function getInventarioAttrezzi(forceRefresh = false): Promise<InventarioAttrezzo[]> {
-    let cacheKey = 'inventario_attrezzi';
+    if (!isOnline()) return [];
     try {
-        if (isOnline()) {
-            await ensureFreshAuthSession(forceRefresh);
-        }
-
+        await ensureFreshAuthSession(forceRefresh);
         const currentUser = await getUser(undefined, forceRefresh).catch(() => null);
-        if (!currentUser) return [];
+        if (!isActiveGroupMember(currentUser) || !currentUser?.groupId) return [];
 
-        const userGroupId = currentUser.groupId ? String(currentUser.groupId).trim() : '';
-        const userGroupName = currentUser.groupName ? String(currentUser.groupName).trim() : '';
-        if (!userGroupId && !userGroupName) return [];
+        const { data, error } = await supabase
+            .from('inventario_attrezzi')
+            .select('*')
+            .eq('group_id', String(currentUser.groupId))
+            .order('name', { ascending: true });
 
-        cacheKey = `inventario_attrezzi_${userGroupId || userGroupName}`;
-
-        if (!isOnline()) {
-            const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('inventario_attrezzi');
-            if (cached) return cached.map(mapDbAttrezzoToAttrezzo);
-            return [];
-        }
-
-        let query = supabase.from('inventario_attrezzi').select('*');
-        const orClauses: string[] = [];
-        if (userGroupId) orClauses.push(`group_id.eq.${userGroupId}`);
-        if (userGroupName && userGroupName !== userGroupId) orClauses.push(`group_id.eq.${userGroupName}`);
-
-        if (orClauses.length > 0) {
-            query = query.or(orClauses.join(','));
-        }
-
-        const { data, error } = await query.order('name', { ascending: true });
         if (error) throw error;
 
-        setCachedData(cacheKey, data);
-        setCachedData('inventario_attrezzi', data);
-        return (data || []).map(mapDbAttrezzoToAttrezzo);
-    } catch (error) {
-        console.error('Error fetching inventario attrezzi:', error);
-        const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('inventario_attrezzi');
-        if (cached) return cached.map(mapDbAttrezzoToAttrezzo);
+        const items = (data || []).map(mapDbAttrezzoToAttrezzo);
+        const resolved = await Promise.all(
+            items.map(async (item) => {
+                if (!item.imageUrl) return item;
+                const signed = await resolveAttrezzoImageUrl(item.imageUrl);
+                return { ...item, imageUrl: signed };
+            })
+        );
+        return resolved;
+    } catch {
         return [];
     }
 }
 
-export async function addInventarioAttrezzo(attrezzo: Omit<InventarioAttrezzo, 'id' | 'groupId'>): Promise<InventarioAttrezzo | null> {
+export async function addInventarioAttrezzo(
+    attrezzo: Omit<InventarioAttrezzo, 'id' | 'groupId'>
+): Promise<InventarioAttrezzo | null> {
+    if (!isOnline()) return null;
     try {
         const currentUser = await getUser();
-        if (!currentUser.groupId) throw new Error('User has no group associated');
+        if (!isActiveGroupMember(currentUser) || !currentUser.groupId) {
+            throw new Error('Solo i capi con Comunità Capi attiva possono aggiungere attrezzature.');
+        }
+
+        const storedImageRef = normalizeStoredImageRef(attrezzo.imageUrl);
 
         const { data, error } = await supabase
             .from('inventario_attrezzi')
             .insert({
-                group_id: currentUser.groupId,
+                group_id: String(currentUser.groupId),
                 name: attrezzo.name,
                 category: attrezzo.category,
                 description: attrezzo.description || '',
                 tags: attrezzo.tags || [],
                 status: attrezzo.status || 'disponibile',
                 luogo_id: attrezzo.luogoId,
-                image_url: attrezzo.imageUrl || '',
+                image_url: storedImageRef,
                 quantity: attrezzo.quantity || 1,
                 is_dangerous: attrezzo.isDangerous || false,
                 is_consumable: attrezzo.isConsumable || false,
                 last_checked_at: new Date().toISOString(),
-                last_checked_by: currentUser.id
+                last_checked_by: currentUser.id,
             })
             .select()
             .single();
 
         if (error) throw error;
 
-        // Earn 2 points for adding tool
         await addPointsWithStats(2, { inventoryUpdates: 1 });
-
-        return mapDbAttrezzoToAttrezzo(data);
-    } catch (error) {
-        console.error('Error adding inventario attrezzo:', error);
+        const mapped = mapDbAttrezzoToAttrezzo(data);
+        if (mapped.imageUrl) {
+            mapped.imageUrl = await resolveAttrezzoImageUrl(mapped.imageUrl);
+        }
+        return mapped;
+    } catch {
         return null;
     }
 }
 
-export async function updateInventarioAttrezzo(attrezzo: InventarioAttrezzo): Promise<InventarioAttrezzo | null> {
+export async function updateInventarioAttrezzo(
+    attrezzo: InventarioAttrezzo
+): Promise<InventarioAttrezzo | null> {
+    if (!isOnline()) return null;
     try {
         const currentUser = await getUser();
+        if (!isActiveGroupMember(currentUser)) return null;
+
+        const storedImageRef = normalizeStoredImageRef(attrezzo.imageUrl);
+
         const { data, error } = await supabase
             .from('inventario_attrezzi')
             .update({
@@ -358,13 +383,13 @@ export async function updateInventarioAttrezzo(attrezzo: InventarioAttrezzo): Pr
                 tags: attrezzo.tags || [],
                 status: attrezzo.status,
                 luogo_id: attrezzo.luogoId,
-                image_url: attrezzo.imageUrl,
+                image_url: storedImageRef,
                 quantity: attrezzo.quantity,
                 is_dangerous: attrezzo.isDangerous,
                 is_consumable: attrezzo.isConsumable,
                 last_checked_at: new Date().toISOString(),
                 last_checked_by: currentUser.id,
-                updated_at: new Date().toISOString()
+                updated_at: new Date().toISOString(),
             })
             .eq('id', attrezzo.id)
             .select()
@@ -372,41 +397,38 @@ export async function updateInventarioAttrezzo(attrezzo: InventarioAttrezzo): Pr
 
         if (error) throw error;
 
-        // Earn 2 points for updating tool
         await addPointsWithStats(2, { inventoryUpdates: 1 });
-
-        return mapDbAttrezzoToAttrezzo(data);
-    } catch (error) {
-        console.error('Error updating inventario attrezzo:', error);
+        const mapped = mapDbAttrezzoToAttrezzo(data);
+        if (mapped.imageUrl) {
+            mapped.imageUrl = await resolveAttrezzoImageUrl(mapped.imageUrl);
+        }
+        return mapped;
+    } catch {
         return null;
     }
 }
 
 export async function deleteInventarioAttrezzo(id: string): Promise<boolean> {
+    if (!isOnline()) return false;
     try {
-        const { error } = await supabase
-            .from('inventario_attrezzi')
-            .delete()
-            .eq('id', id);
+        const currentUser = await getUser();
+        if (!isActiveGroupMember(currentUser)) return false;
 
+        const { error } = await supabase.from('inventario_attrezzi').delete().eq('id', id);
         if (error) throw error;
         return true;
-    } catch (error) {
-        console.error('Error deleting inventario attrezzo:', error);
+    } catch {
         return false;
     }
 }
 
-/**
- * Quick audit (censimento rapido) of multiple tools at once.
- * Validates their presence and updates their state.
- * Grants +15 points.
- */
 export async function auditInventarioAttrezzi(
     updates: { id: string; status: any; quantity: number }[]
 ): Promise<boolean> {
+    if (!isOnline()) return false;
     try {
         const currentUser = await getUser();
+        if (!isActiveGroupMember(currentUser)) return false;
         const now = new Date().toISOString();
 
         for (const item of updates) {
@@ -416,23 +438,17 @@ export async function auditInventarioAttrezzi(
                     status: item.status,
                     quantity: item.quantity,
                     last_checked_at: now,
-                    last_checked_by: currentUser.id
+                    last_checked_by: currentUser.id,
                 })
                 .eq('id', item.id);
         }
 
-        // Earn +15 points for database audit check
         await addPointsWithStats(15, { inventoryAudits: 1 });
         return true;
-    } catch (e) {
-        console.error('Error auditing tools:', e);
+    } catch {
         return false;
     }
 }
-
-// =====================================================
-// MAPPING HELPERS
-// =====================================================
 
 function mapDbLuogoToLuogo(row: any): InventarioLuogo {
     return {
@@ -443,7 +459,7 @@ function mapDbLuogoToLuogo(row: any): InventarioLuogo {
         color: row.color,
         icon: row.icon,
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
     };
 }
 
@@ -464,11 +480,12 @@ function mapDbAttrezzoToAttrezzo(row: any): InventarioAttrezzo {
         lastCheckedAt: row.last_checked_at,
         lastCheckedBy: row.last_checked_by,
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
     };
 }
 
 export async function getAttrezziForEvento(eventoId: string): Promise<EventoAttrezzoRelation[]> {
+    if (!isOnline()) return [];
     try {
         const { data, error } = await supabase
             .from('inventario_evento_attrezzi')
@@ -483,96 +500,92 @@ export async function getAttrezziForEvento(eventoId: string): Promise<EventoAttr
             .eq('evento_id', eventoId);
 
         if (error) throw error;
-        
+
         return (data || []).map((row: any) => ({
             eventoId: row.evento_id,
             attrezzoId: row.attrezzo_id,
             quantity: row.quantity,
             checkedOut: row.checked_out,
             checkedIn: row.checked_in,
-            attrezzo: row.inventario_attrezzi ? mapDbAttrezzoToAttrezzo(row.inventario_attrezzi) : undefined
+            attrezzo: row.inventario_attrezzi ? mapDbAttrezzoToAttrezzo(row.inventario_attrezzi) : undefined,
         }));
-    } catch (error) {
-        console.error('Error fetching attrezzi for event:', error);
+    } catch {
         return [];
     }
 }
 
-export async function saveAttrezzoForEvento(eventoId: string, attrezzoId: string, quantity: number): Promise<boolean> {
+export async function saveAttrezzoForEvento(
+    eventoId: string,
+    attrezzoId: string,
+    quantity: number
+): Promise<boolean> {
+    if (!isOnline()) return false;
     try {
         const { error } = await supabase
             .from('inventario_evento_attrezzi')
-            .upsert({
-                evento_id: eventoId,
-                attrezzo_id: attrezzoId,
-                quantity: quantity
-            }, { onConflict: 'evento_id,attrezzo_id' });
-
+            .upsert({ evento_id: eventoId, attrezzo_id: attrezzoId, quantity }, { onConflict: 'evento_id,attrezzo_id' });
         if (error) throw error;
         return true;
-    } catch (error) {
-        console.error('Error saving attrezzo for event:', error);
+    } catch {
         return false;
     }
 }
 
 export async function removeAttrezzoFromEvento(eventoId: string, attrezzoId: string): Promise<boolean> {
+    if (!isOnline()) return false;
     try {
         const { error } = await supabase
             .from('inventario_evento_attrezzi')
             .delete()
             .eq('evento_id', eventoId)
             .eq('attrezzo_id', attrezzoId);
-
         if (error) throw error;
         return true;
-    } catch (error) {
-        console.error('Error removing attrezzo from event:', error);
+    } catch {
         return false;
     }
 }
 
-export async function toggleCheckedOutAttrezzoEvento(eventoId: string, attrezzoId: string, checkedOut: boolean): Promise<boolean> {
+export async function toggleCheckedOutAttrezzoEvento(
+    eventoId: string,
+    attrezzoId: string,
+    checkedOut: boolean
+): Promise<boolean> {
+    if (!isOnline()) return false;
     try {
         const { error } = await supabase
             .from('inventario_evento_attrezzi')
-            .update({ checked_out: checkedOut, checked_in: false }) // Reset checkedIn if status changes
+            .update({ checked_out: checkedOut, checked_in: false })
             .eq('evento_id', eventoId)
             .eq('attrezzo_id', attrezzoId);
-
         if (error) throw error;
-        
-        // Gamification points when checked out
         if (checkedOut) {
             await addPointsWithStats(2, { inventoryUpdates: 1 });
         }
         return true;
-    } catch (error) {
-        console.error('Error toggling checkedOut for event attrezzo:', error);
+    } catch {
         return false;
     }
 }
 
-export async function toggleCheckedInAttrezzoEvento(eventoId: string, attrezzoId: string, checkedIn: boolean): Promise<boolean> {
+export async function toggleCheckedInAttrezzoEvento(
+    eventoId: string,
+    attrezzoId: string,
+    checkedIn: boolean
+): Promise<boolean> {
+    if (!isOnline()) return false;
     try {
         const { error } = await supabase
             .from('inventario_evento_attrezzi')
             .update({ checked_in: checkedIn })
             .eq('evento_id', eventoId)
             .eq('attrezzo_id', attrezzoId);
-
         if (error) throw error;
-
-        // Gamification points when returned
         if (checkedIn) {
             await addPointsWithStats(2, { inventoryUpdates: 1 });
         }
         return true;
-    } catch (error) {
-        console.error('Error toggling checkedIn for event attrezzo:', error);
+    } catch {
         return false;
     }
 }
-
-import { EventoAttrezzoRelation } from '@/types';
-

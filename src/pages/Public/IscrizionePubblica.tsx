@@ -43,14 +43,13 @@ export default function IscrizionePubblica() {
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
     const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
 
-    // Track submitted child name for success screen
-    const [submittedChildName, setSubmittedChildName] = useState({ nome: '', cognome: '' });
-
     const formatSuccessMessage = (template: string) => {
         return template
-            .replace(/{nomeRagazzo}/g, submittedChildName.nome || staticNomeRagazzo)
-            .replace(/{cognomeRagazzo}/g, submittedChildName.cognome || staticCognomeRagazzo)
-            .replace(/{groupName}/g, groupName);
+            .replace(/{nomeRagazzo}/g, 'il/la ragazzo/a')
+            .replace(/{cognomeRagazzo}/g, '')
+            .replace(/{groupName}/g, groupName)
+            .replace(/\s{2,}/g, ' ')
+            .trim();
     };
 
     useEffect(() => {
@@ -61,12 +60,12 @@ export default function IscrizionePubblica() {
                 return;
             }
             try {
-                // Carica nome del gruppo da gruppi_scout (tabella accessibile pubblicamente)
+                // Carica nome del gruppo dalla vista pubblica gruppi_scout_public (senza codici invito)
                 let resolvedName = '';
                 const numericId = parseInt(groupId, 10);
                 if (!isNaN(numericId)) {
                     const { data: gData } = await supabase
-                        .from('gruppi_scout')
+                        .from('gruppi_scout_public')
                         .select('group_name')
                         .eq('id', numericId)
                         .maybeSingle();
@@ -76,7 +75,7 @@ export default function IscrizionePubblica() {
                 }
                 if (!resolvedName) {
                     const { data: gDataByName } = await supabase
-                        .from('gruppi_scout')
+                        .from('gruppi_scout_public')
                         .select('group_name')
                         .eq('group_name', groupId)
                         .maybeSingle();
@@ -287,23 +286,27 @@ export default function IscrizionePubblica() {
                 finalNote += `[Risposte Aggiuntive Modulo]\n${customNotes.join('\n')}`;
             }
 
-            setSubmittedChildName({ nome: nomeRagazzo, cognome: cognomeRagazzo });
+            if (!nomeRagazzo || !cognomeRagazzo || !dataNascita || !nomeGenitore || !telefonoGenitore) {
+                setErrorMsg('Compila tutti i campi obbligatori (nome, cognome, data di nascita, genitore e telefono).');
+                setSubmitting(false);
+                return;
+            }
 
-            const successSubmit = await addIscrittoPubblico(groupId, {
-                nomeRagazzo: nomeRagazzo || 'Da compilare',
-                cognomeRagazzo: cognomeRagazzo || 'Da compilare',
-                dataNascita: dataNascita || new Date().toISOString().split('T')[0],
-                classe: classe || '1a Elementare',
-                nomeGenitore: nomeGenitore || 'Da compilare',
-                telefonoGenitore: telefonoGenitore || 'Non fornito',
+            const res = await addIscrittoPubblico(groupId, {
+                nomeRagazzo,
+                cognomeRagazzo,
+                dataNascita,
+                classe: classe || '',
+                nomeGenitore,
+                telefonoGenitore,
                 dataIscrizione: new Date().toISOString().split('T')[0],
-                note: finalNote
+                note: finalNote || undefined,
             });
 
-            if (successSubmit) {
+            if (res.accepted) {
                 setSuccess(true);
             } else {
-                setErrorMsg('Si è verificato un errore durante l\'invio. Riprova più tardi.');
+                setErrorMsg(res.message || 'Impossibile completare la richiesta. Verifica i dati e riprova.');
             }
         } catch (err) {
             console.error('Errore invio form:', err);
@@ -318,7 +321,7 @@ export default function IscrizionePubblica() {
         e.preventDefault();
         if (!groupId) return;
 
-        if (!staticNomeGenitore || !staticTelefonoGenitore || !staticNomeRagazzo || !staticCognomeRagazzo || !staticDataNascita || !staticClasse) {
+        if (!staticNomeGenitore.trim() || !staticTelefonoGenitore.trim() || !staticNomeRagazzo.trim() || !staticCognomeRagazzo.trim() || !staticDataNascita) {
             setErrorMsg('Per favore, compila tutti i campi obbligatori.');
             return;
         }
@@ -326,23 +329,21 @@ export default function IscrizionePubblica() {
         setSubmitting(true);
         setErrorMsg('');
 
-        setSubmittedChildName({ nome: staticNomeRagazzo, cognome: staticCognomeRagazzo });
-
-        const successSubmit = await addIscrittoPubblico(groupId, {
-            nomeGenitore: staticNomeGenitore,
-            telefonoGenitore: staticTelefonoGenitore,
-            nomeRagazzo: staticNomeRagazzo,
-            cognomeRagazzo: staticCognomeRagazzo,
+        const res = await addIscrittoPubblico(groupId, {
+            nomeGenitore: staticNomeGenitore.trim(),
+            telefonoGenitore: staticTelefonoGenitore.trim(),
+            nomeRagazzo: staticNomeRagazzo.trim(),
+            cognomeRagazzo: staticCognomeRagazzo.trim(),
             dataNascita: staticDataNascita,
-            classe: staticClasse,
+            classe: staticClasse.trim(),
             dataIscrizione: new Date().toISOString().split('T')[0],
-            note: staticNote
+            note: staticNote.trim() || undefined,
         });
 
-        if (successSubmit) {
+        if (res.accepted) {
             setSuccess(true);
         } else {
-            setErrorMsg('Si è verificato un errore durante l\'invio. Riprova più tardi.');
+            setErrorMsg(res.message || 'Impossibile completare la richiesta. Verifica i dati e riprova.');
         }
         setSubmitting(false);
     };
@@ -360,6 +361,15 @@ export default function IscrizionePubblica() {
         );
     }
 
+    const isRegistrationWindowClosed = (() => {
+        if (!settings) return false;
+        if (settings.isOpen === false) return true;
+        const now = Date.now();
+        if (settings.openFrom && now < new Date(settings.openFrom).getTime()) return true;
+        if (settings.openUntil && now > new Date(settings.openUntil).getTime()) return true;
+        return false;
+    })();
+
     const hasDynamicSchema = Boolean(settings?.formSchema && settings.formSchema.length > 0);
     const activeSection = sections[currentSectionIndex];
     const isMultiSection = sections.length > 1;
@@ -375,23 +385,34 @@ export default function IscrizionePubblica() {
                     style={{ backgroundImage: `url('${settings?.bannerUrl || '/scout_banner.png'}')` }}
                 />
 
-                {/* ─── Success Confirmation Screen ─────────────────────────── */}
-                {success ? (
+                {/* ─── Registration Closed Screen ──────────────────────────── */}
+                {isRegistrationWindowClosed ? (
+                    <div className="bg-white dark:bg-gray-900 rounded-2xl md:rounded-3xl p-6 md:p-10 shadow-xl border border-amber-200 dark:border-amber-800 text-center space-y-4">
+                        <div className="w-16 h-16 bg-amber-100 dark:bg-amber-950/60 rounded-full flex items-center justify-center mx-auto text-amber-600 dark:text-amber-400">
+                            <AlertCircle className="w-10 h-10" />
+                        </div>
+                        <h2 className="text-xl md:text-2xl font-black text-gray-900 dark:text-white">
+                            Iscrizioni attualmente chiuse
+                        </h2>
+                        <p className="text-gray-600 dark:text-gray-300 text-sm max-w-md mx-auto">
+                            La finestra di iscrizione alla lista d'attesa per <strong>{groupName}</strong> non è attiva al momento. Rivolgiti ai capi del gruppo per conoscere le prossime date di apertura.
+                        </p>
+                    </div>
+                ) : success ? (
                     <div className="bg-white dark:bg-gray-900 rounded-2xl md:rounded-3xl p-6 md:p-10 shadow-xl border border-emerald-100 dark:border-gray-800 text-center space-y-6 animate-in zoom-in-95 duration-300">
                         <div className="w-20 h-20 bg-emerald-100 dark:bg-emerald-950/60 rounded-full flex items-center justify-center mx-auto text-emerald-600 dark:text-emerald-400 shadow-inner">
                             <CheckCircle className="w-12 h-12" />
                         </div>
                         <div className="space-y-3">
                             <h2 className="text-2xl md:text-3xl font-black text-emerald-800 dark:text-emerald-200">
-                                {settings?.successTitle || 'Iscrizione Ricevuta!'}
+                                {settings?.successTitle || 'Richiesta Ricevuta'}
                             </h2>
                             <p className="text-gray-600 dark:text-gray-300 leading-relaxed text-sm md:text-base max-w-lg mx-auto">
                                 {settings?.successMessage ? (
                                     formatSuccessMessage(settings.successMessage)
                                 ) : (
                                     <>
-                                        Grazie per aver espresso la volontà di iscrivere <strong>{submittedChildName.nome} {submittedChildName.cognome}</strong> nel gruppo <strong>{groupName}</strong>. 
-                                        I capi ti contatteranno all'apertura delle iscrizioni!
+                                        La richiesta è stata presa in carico dal gruppo <strong>{groupName}</strong>. I capi ti contatteranno all'apertura delle iscrizioni.
                                     </>
                                 )}
                             </p>
@@ -843,14 +864,13 @@ export default function IscrizionePubblica() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">Classe (scolastica frequentata) *</label>
+                                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">Classe (scolastica frequentata, opzionale)</label>
                                     <select
-                                        required
                                         value={staticClasse}
                                         onChange={(e) => setStaticClasse(e.target.value)}
                                         className="w-full px-4 py-2.5 rounded-xl border border-gray-250 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 focus:outline-hidden focus:ring-2 focus:ring-scout-green text-xs md:text-sm cursor-pointer"
                                     >
-                                        <option value="">Seleziona classe...</option>
+                                        <option value="">Non specificata (opzionale)</option>
                                         {CLASSI.map((c) => (
                                             <option key={c} value={c}>{c}</option>
                                         ))}

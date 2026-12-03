@@ -1,105 +1,31 @@
 import { formatTimeHHMM } from './utils';
 import { supabase } from './supabase';
 import { Verbale, MembroCoCa } from '@/types';
-import { getUser, ensureFreshAuthSession } from './data';
-import { isOnline, getCachedData, setCachedData } from './offline';
+import { getUser, ensureFreshAuthSession, isActiveGroupMember } from './data';
+import { isOnline } from './offline';
 import { syncVerbaleEventi } from './calendario';
 
 export async function getVerbali(forceRefresh = false): Promise<Verbale[]> {
-    let cacheKey = 'verbali_default';
+    if (!isOnline()) return [];
     try {
-        if (isOnline()) {
-            await ensureFreshAuthSession(forceRefresh);
-        }
+        await ensureFreshAuthSession(forceRefresh);
 
         const currentUser = await getUser(undefined, forceRefresh).catch(() => null);
-        if (!currentUser) {
-            return !isOnline() ? (getCachedData<Verbale[]>(cacheKey) || []) : [];
-        }
-        // Only block if explicitly pending or exited
-        if (currentUser.membershipStatus === 'in_attesa' || currentUser.membershipStatus === 'uscito') {
+        if (!isActiveGroupMember(currentUser) || !currentUser?.groupId) {
             return [];
         }
 
-        const userGroupId = currentUser.groupId ? String(currentUser.groupId).trim() : '';
-        const userGroupName = currentUser.groupName ? String(currentUser.groupName).trim() : '';
-        cacheKey = `verbali_${userGroupId || userGroupName || currentUser.id || 'default'}`;
+        const { data: verbaliData, error } = await supabase
+            .from('verbali')
+            .select('*')
+            .eq('group_id', String(currentUser.groupId))
+            .order('data', { ascending: false });
 
-        if (!isOnline()) {
-            const cached = getCachedData<Verbale[]>(cacheKey);
-            if (cached && Array.isArray(cached)) return cached;
+        if (error || !verbaliData || verbaliData.length === 0) {
             return [];
         }
 
-        let verbaliData: any[] = [];
-
-        let query = supabase.from('verbali').select('*');
-
-        const orClauses: string[] = [];
-        if (userGroupId) orClauses.push(`group_id.eq.${userGroupId}`);
-        if (userGroupName && userGroupName !== userGroupId) orClauses.push(`group_id.eq.${userGroupName}`);
-        if (currentUser.id) orClauses.push(`created_by.eq.${currentUser.id}`);
-
-        if (orClauses.length > 0) {
-            query = query.or(orClauses.join(','));
-        }
-
-        const { data, error } = await query.order('data', { ascending: false });
-
-        if (error) {
-            console.warn('Primary verbali query error, attempting fallbacks:', error);
-            // Fallback 1: by author
-            if (currentUser.id) {
-                const { data: authorData } = await supabase
-                    .from('verbali')
-                    .select('*')
-                    .eq('created_by', currentUser.id)
-                    .order('data', { ascending: false });
-                verbaliData = authorData || [];
-            }
-            // Fallback 2: by groupName directly
-            if (verbaliData.length === 0 && userGroupName) {
-                const { data: groupNameData } = await supabase
-                    .from('verbali')
-                    .select('*')
-                    .eq('group_id', userGroupName)
-                    .order('data', { ascending: false });
-                verbaliData = groupNameData || [];
-            }
-        } else {
-            verbaliData = data || [];
-        }
-
-        // Secondary fallback: if nothing returned by query, check if groupName has verbali
-        if (verbaliData.length === 0 && userGroupName && userGroupId && userGroupId !== userGroupName) {
-            const { data: gData } = await supabase
-                .from('verbali')
-                .select('*')
-                .eq('group_id', userGroupName)
-                .order('data', { ascending: false });
-            if (gData && gData.length > 0) {
-                verbaliData = gData;
-            }
-        }
-
-        // Tertiary fallback: if still nothing, check if user authored any verbali
-        if (verbaliData.length === 0 && currentUser.id) {
-            const { data: myData } = await supabase
-                .from('verbali')
-                .select('*')
-                .eq('created_by', currentUser.id)
-                .order('data', { ascending: false });
-            if (myData && myData.length > 0) {
-                verbaliData = myData;
-            }
-        }
-
-        if (verbaliData.length === 0) {
-            return [];
-        }
-
-        // Fetch user info to resolve createdByName using creator IDs safely
-        const creatorIds = Array.from(new Set(verbaliData.map(v => v.created_by).filter(Boolean)));
+        const creatorIds = Array.from(new Set(verbaliData.map((v: any) => v.created_by).filter(Boolean)));
         let usersMap = new Map<string, string>();
         if (creatorIds.length > 0) {
             try {
@@ -108,28 +34,23 @@ export async function getVerbali(forceRefresh = false): Promise<Verbale[]> {
                     .select('id, nickname, first_name, last_name')
                     .in('id', creatorIds);
 
-                usersMap = new Map((usersData || []).map(u => [
-                    u.id,
-                    u.nickname || `${u.first_name || ''} ${u.last_name || ''}`.trim() || 'Utente'
-                ]));
-            } catch (uErr) {
-                console.warn('Could not resolve user names for verbali creators:', uErr);
+                usersMap = new Map(
+                    (usersData || []).map((u: any) => [
+                        u.id,
+                        u.nickname || `${u.first_name || ''} ${u.last_name || ''}`.trim() || 'Utente',
+                    ])
+                );
+            } catch {
+                // ignore
             }
         }
 
-        const mappedList = verbaliData.map(v => {
+        return verbaliData.map((v: any) => {
             const verbale = mapSupabaseVerbaleToVerbale(v);
             verbale.createdByName = usersMap.get(v.created_by) || '';
             return verbale;
         });
-
-        // Cache in localStorage for offline availability & instant display
-        setCachedData(cacheKey, mappedList);
-        return mappedList;
-    } catch (error) {
-        console.error('Error fetching verbali:', error);
-        const cached = getCachedData<Verbale[]>(cacheKey);
-        if (cached && Array.isArray(cached)) return cached;
+    } catch {
         return [];
     }
 }

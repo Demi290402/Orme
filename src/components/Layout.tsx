@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import Logo from '@/components/Logo';
 import PWAInstallPrompt from './PWAInstallPrompt';
 import { User as UserType } from '@/types';
-import { getUser, getAllUsers, getCachedCurrentUser } from '@/lib/data';
+import { getUser, getAllUsers, getCachedCurrentUser, isActiveGroupMember } from '@/lib/data';
 import UserAvatar from '@/components/UserAvatar';
 import NotificationBell from '@/components/NotificationBell';
 import { isOnline as checkOnline, getOfflineQueue, syncOfflineQueue } from '@/lib/offline';
@@ -445,12 +445,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 inviterGroup={currentUser?.groupName}
             />
 
-            {/* Transport Directory Modal */}
-            {showTransportModal && (
+            {/* Transport Directory Modal — solo membri CoCa attiva */}
+            {showTransportModal && isActiveGroupMember(currentUser) && (
                 <TransportModal onClose={() => setShowTransportModal(false)} />
             )}
 
-            <AkelaAssistant />
+            {/* Akela AI — solo membri CoCa attiva */}
+            {isActiveGroupMember(currentUser) && <AkelaAssistant />}
         </div>
     );
 }

@@ -4,6 +4,7 @@ import htmlToPdfmake from 'html-to-pdfmake';
 import { Verbale, MembroCoCa } from '@/types';
 import { calculateScoutYear, formatScoutYear } from '@/lib/verbali';
 import { formatTimeHHMM } from '@/lib/utils';
+import { sanitizeHtml } from '@/lib/sanitize';
 
 // Inizializza i font virtuali per pdfMake (Roboto by default)
 const pdfMakeAny = pdfMake as any;
@@ -152,7 +153,6 @@ function sanitizePdfMakeDoc(node: any): any {
  * Fallback di emergenza basato su html2pdf.js nel caso in cui la generazione vettoriale pdfMake fallisca.
  */
 async function fallbackExportWithHtml2Pdf(contentHtml: string, filename: string): Promise<void> {
-    console.warn("PDF Export Engine: Attivazione fallback robusto con html2pdf.js...");
     const container = document.createElement('div');
     container.style.position = 'fixed';
     container.style.left = '-9999px';
@@ -164,7 +164,7 @@ async function fallbackExportWithHtml2Pdf(contentHtml: string, filename: string)
     container.style.fontFamily = 'Arial, sans-serif';
     container.style.fontSize = '12px';
     container.style.lineHeight = '1.5';
-    container.innerHTML = contentHtml;
+    container.innerHTML = sanitizeHtml(contentHtml);
     document.body.appendChild(container);
 
     try {

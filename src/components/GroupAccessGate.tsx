@@ -1,8 +1,27 @@
 import React, { useState, useEffect } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
-import { ShieldAlert, Clock, KeyRound, CheckCircle2, AlertCircle, ArrowRight, Compass, RefreshCw, Search } from 'lucide-react';
-import { getUser, getCachedCurrentUser, submitGroupPin, transferUserGroup, getGruppiScout, GruppoScout, checkAuthSession, logoutUser } from '@/lib/data';
-import { isOnline } from '@/lib/offline';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import {
+    ShieldAlert,
+    Clock,
+    KeyRound,
+    CheckCircle2,
+    AlertCircle,
+    ArrowRight,
+    Compass,
+    RefreshCw,
+    Search,
+    Users,
+} from 'lucide-react';
+import {
+    getUser,
+    isActiveGroupMember,
+    submitGroupPin,
+    transferUserGroup,
+    getGruppiScout,
+    GruppoScout,
+    checkAuthSession,
+    logoutUser,
+} from '@/lib/data';
 import { User } from '@/types';
 
 interface GroupAccessGateProps {
@@ -11,15 +30,16 @@ interface GroupAccessGateProps {
 
 export default function GroupAccessGate({ children }: GroupAccessGateProps) {
     const navigate = useNavigate();
-    const [user, setUser] = useState<User | null>(() => getCachedCurrentUser());
-    const [loading, setLoading] = useState(() => !getCachedCurrentUser());
+    const routerLocation = useLocation();
+    const [user, setUser] = useState<User | null>(null);
+    const [loading, setLoading] = useState(true);
     const [isSessionExpired, setIsSessionExpired] = useState(false);
     const [pinInput, setPinInput] = useState('');
     const [pinLoading, setPinLoading] = useState(false);
     const [pinError, setPinError] = useState('');
     const [pinSuccess, setPinSuccess] = useState('');
 
-    // Transfer modal state
+    // Transfer / join group modal state
     const [showTransfer, setShowTransfer] = useState(false);
     const [gruppi, setGruppi] = useState<GruppoScout[]>([]);
     const [groupSearch, setGroupSearch] = useState('');
@@ -29,23 +49,24 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
     const [transferError, setTransferError] = useState('');
 
     const refreshUser = async () => {
+        setLoading(true);
         try {
-            if (isOnline()) {
-                const authStatus = await checkAuthSession();
-                if (authStatus.isExpired) {
-                    setIsSessionExpired(true);
-                    setLoading(false);
-                    return;
-                }
+            const authStatus = await checkAuthSession();
+            if (authStatus.isExpired) {
+                setIsSessionExpired(true);
+                setUser(null);
+                return;
             }
-            const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000));
-            const u = await Promise.race([getUser(), timeoutPromise]);
-            if (u) {
-                setUser(u);
+            if (!authStatus.isAuthenticated) {
+                setUser(null);
                 setIsSessionExpired(false);
+                return;
             }
-        } catch (e) {
-            // keep existing user
+            const u = authStatus.user || (await getUser(undefined, true));
+            setUser(u);
+            setIsSessionExpired(false);
+        } catch {
+            setUser(null);
         } finally {
             setLoading(false);
         }
@@ -53,7 +74,7 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
 
     useEffect(() => {
         refreshUser();
-    }, []);
+    }, [routerLocation.pathname]);
 
     const handlePinSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -65,13 +86,13 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
         try {
             const res = await submitGroupPin(pinInput.trim());
             if (!res.success) {
-                setPinError(res.message || 'PIN non valido.');
+                setPinError(res.message || 'Codice invito non valido o scaduto.');
             } else {
-                setPinSuccess('PIN verificato! Accesso completato con successo.');
+                setPinSuccess('Codice verificato! Accesso completato con successo.');
                 await refreshUser();
             }
         } catch (err: any) {
-            setPinError(err.message || 'Errore durante la verifica del PIN');
+            setPinError(err.message || 'Errore durante la verifica del codice invito');
         } finally {
             setPinLoading(false);
         }
@@ -80,11 +101,12 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
     const handleOpenTransfer = async () => {
         setShowTransfer(true);
         setGroupSearch('');
+        setTransferError('');
         try {
             const g = await getGruppiScout();
             setGruppi(g);
-        } catch (e) {
-            console.error('Error fetching gruppi:', e);
+        } catch {
+            setGruppi([]);
         }
     };
 
@@ -100,12 +122,13 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                 scoutZone: selectedGroup.scoutZone,
                 groupName: selectedGroup.groupName,
                 groupId: String(selectedGroup.id),
-                joinCodeInput: transferPin.trim() || undefined
+                joinCodeInput: transferPin.trim() || undefined,
             });
             setShowTransfer(false);
+            setTransferPin('');
             await refreshUser();
         } catch (err: any) {
-            setTransferError(err.message || 'Errore durante il trasferimento');
+            setTransferError(err.message || 'Errore durante la richiesta di adesione');
         } finally {
             setTransferLoading(false);
         }
@@ -115,7 +138,9 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
         return (
             <div className="min-h-[60vh] flex flex-col items-center justify-center p-6 text-center">
                 <div className="w-10 h-10 border-4 border-scout-green border-t-transparent rounded-full animate-spin mb-4" />
-                <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Verifica accessi Comunità Capi...</p>
+                <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                    Verifica accessi Comunità Capi...
+                </p>
             </div>
         );
     }
@@ -133,33 +158,21 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                             Sessione Comunità Capi scaduta
                         </h2>
                         <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
-                            Questo dispositivo è rimasto inattivo per un periodo prolungato e la chiave di accesso riservata è scaduta. Per proteggere la privacy della Comunità Capi (verbali, lista d'attesa, storico, calendario e cassa), è necessario rinnovare l'accesso.
+                            Per proteggere i dati riservati della Comunità Capi (verbali, lista d'attesa, storico, calendario, bilancio e inventario), è necessario rinnovare l'accesso.
                         </p>
                     </div>
-
-                    {user && (
-                        <div className="p-4 bg-amber-50/70 dark:bg-amber-950/40 rounded-2xl border border-amber-200 dark:border-amber-800/60 text-left space-y-1.5 font-mono text-xs text-amber-900 dark:text-amber-200">
-                            <div className="flex justify-between">
-                                <span className="opacity-75 font-sans">Account:</span>
-                                <span className="font-bold">{user.email}</span>
-                            </div>
-                            <div className="flex justify-between">
-                                <span className="opacity-75 font-sans">Gruppo scout:</span>
-                                <span className="font-bold">{user.groupName || 'Non impostato'}</span>
-                            </div>
-                        </div>
-                    )}
 
                     <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
                         <button
                             onClick={async () => {
-                                const email = user?.email || '';
+                                const fullTarget =
+                                    routerLocation.pathname + routerLocation.search + routerLocation.hash;
                                 await logoutUser();
-                                navigate(`/login?expired=true&redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`, {
-                                    state: { email, expired: true }
+                                navigate(`/login?expired=true&redirect=${encodeURIComponent(fullTarget)}`, {
+                                    state: { expired: true, from: routerLocation },
                                 });
                             }}
-                            className="w-full sm:w-auto px-6 py-3 bg-scout-green hover:bg-scout-green-dark text-white font-bold text-xs rounded-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2"
+                            className="w-full sm:w-auto px-6 py-3 bg-scout-green hover:bg-scout-green-dark text-white font-bold text-xs rounded-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
                         >
                             <RefreshCw size={15} />
                             Riaccedi con le tue credenziali
@@ -171,20 +184,20 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
     }
 
     if (!user) {
-        return <Navigate to="/login" replace />;
+        return <Navigate to="/login" state={{ from: routerLocation }} replace />;
     }
 
-    // Active member: full access granted
-    if (user.membershipStatus === 'attivo') {
+    // FAIL-CLOSED: consente l'accesso SOLO se l'utente ha membership attiva E groupId canonico
+    if (isActiveGroupMember(user)) {
         return <>{children}</>;
     }
 
     const approvalsCount = user.cocaApprovals?.length || 0;
-    const requiredCount = 2; // Richiede esattamente 2 approvazioni di capi attivi
+    const requiredCount = 2;
     const progressPercent = Math.min(100, Math.round((approvalsCount / requiredCount) * 100));
 
     // Pending member
-    if (user.membershipStatus === 'in_attesa') {
+    if (user.membershipStatus === 'in_attesa' && user.groupId) {
         return (
             <div className="max-w-xl mx-auto px-4 py-8 md:py-16">
                 <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 md:p-8 shadow-xl border border-gray-150 dark:border-gray-700 text-center space-y-6 animate-in fade-in zoom-in-95 duration-200">
@@ -197,12 +210,14 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                             Richiesta in attesa di approvazione
                         </h2>
                         <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
-                            Sei registrato nel gruppo <strong className="text-scout-green dark:text-scout-green-light font-extrabold">{user.groupName || 'Gruppo Scout'}</strong>. 
-                            Per tutelare la privacy della Comunità Capi, i verbali, la cassa e i dati interni sono protetti fino alla verifica dell'accesso.
+                            Sei in attesa di convalida nel gruppo{' '}
+                            <strong className="text-scout-green dark:text-scout-green-light font-extrabold">
+                                {user.groupName || 'Gruppo Scout'}
+                            </strong>
+                            . I verbali, la cassa, l'inventario e i dati riservati sono protetti fino all'approvazione.
                         </p>
                     </div>
 
-                    {/* Voting Progress Card */}
                     <div className="p-4 bg-gray-50 dark:bg-gray-900/60 rounded-2xl border border-gray-150 dark:border-gray-800 text-left space-y-3">
                         <div className="flex items-center justify-between text-xs font-black">
                             <span className="text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
@@ -212,36 +227,32 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                                 {approvalsCount} di {requiredCount} voti ricevuti
                             </span>
                         </div>
-
-                        {/* Progress Bar */}
                         <div className="w-full h-2.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
-                            <div 
+                            <div
                                 className="h-full bg-scout-green transition-all duration-500 rounded-full"
                                 style={{ width: `${progressPercent}%` }}
                             />
                         </div>
-
                         <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                            Servono <strong>2 approvazioni</strong> da parte di capi già censiti e attivi nel gruppo per convalidare l'accesso.
+                            Servono <strong>2 approvazioni</strong> da parte di capi attivi del gruppo per attivare l'accesso.
                         </p>
                     </div>
 
-                    {/* PIN unlock section (immediate access) */}
                     <div className="p-4 bg-emerald-50/70 dark:bg-emerald-950/20 rounded-2xl border border-emerald-200 dark:border-emerald-900/30 text-left space-y-3">
                         <div className="flex items-center gap-2 text-xs font-black text-emerald-800 dark:text-emerald-300">
                             <KeyRound size={16} />
-                            Hai il Codice di Accesso fornito dai Capi Gruppo?
+                            Hai un Codice Invito fornito dai Capi Gruppo?
                         </div>
                         <p className="text-[11px] text-gray-600 dark:text-gray-400">
-                            Inserendo il PIN corretto della tua Comunità Capi, l'accesso viene sbloccato <strong>immediatamente</strong> senza attendere voti.
+                            Inserendo un codice invito valido e non scaduto della tua Comunità Capi, l'accesso viene attivato subito.
                         </p>
 
                         <form onSubmit={handlePinSubmit} className="flex gap-2">
-                            <input 
+                            <input
                                 type="text"
                                 value={pinInput}
                                 onChange={(e) => setPinInput(e.target.value.toUpperCase())}
-                                placeholder="Es: TRANI1"
+                                placeholder="Codice invito..."
                                 className="flex-1 px-3.5 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-xs md:text-sm font-black uppercase tracking-wider outline-none focus:ring-1 focus:ring-scout-green dark:text-white"
                             />
                             <button
@@ -265,7 +276,6 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                         )}
                     </div>
 
-                    {/* Actions */}
                     <div className="pt-2 flex flex-col sm:flex-row gap-3 justify-center items-center">
                         <button
                             onClick={refreshUser}
@@ -298,7 +308,7 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
         );
     }
 
-    // Ex-member / Service concluded
+    // Revoked / Service concluded member
     if (user.membershipStatus === 'uscito') {
         return (
             <div className="max-w-xl mx-auto px-4 py-8 md:py-16">
@@ -312,15 +322,11 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                             Servizio Concluso in questo Gruppo
                         </h2>
                         <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
-                            Il tuo servizio nella Comunità Capi di <strong className="text-gray-700 dark:text-gray-200">{user.groupName || 'Gruppo Scout'}</strong> risulta concluso. 
-                            I verbali, la cassa, la lista d'attesa e il calendario interno sono riservati esclusivamente ai capi in servizio attivo.
-                        </p>
-                    </div>
-
-                    <div className="p-4 bg-emerald-50/60 dark:bg-emerald-950/20 rounded-2xl border border-emerald-200 dark:border-emerald-900/30 text-left text-xs text-gray-600 dark:text-gray-300 space-y-1">
-                        <p className="font-bold text-emerald-800 dark:text-emerald-300">🐾 La tua storia scout rimane con te:</p>
-                        <p className="text-[11px]">
-                            Conserva i tuoi punti, i tuoi badge, l'iter di formazione e i luoghi che hai recensito nella mappa nazionale.
+                            Il tuo servizio nella Comunità Capi di{' '}
+                            <strong className="text-gray-700 dark:text-gray-200">
+                                {user.groupName || 'Gruppo Scout'}
+                            </strong>{' '}
+                            risulta concluso o revocato. I dati interni sono riservati esclusivamente ai capi in servizio attivo.
                         </p>
                     </div>
 
@@ -345,12 +351,47 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
         );
     }
 
-    return <>{children}</>;
+    // FAIL-CLOSED DEFAULT: registrato senza gruppo o stato non attivo
+    return (
+        <div className="max-w-xl mx-auto px-4 py-8 md:py-16">
+            <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 md:p-8 shadow-xl border border-gray-150 dark:border-gray-700 text-center space-y-6 animate-in fade-in zoom-in-95 duration-200">
+                <div className="w-16 h-16 bg-blue-500/10 text-scout-blue dark:text-blue-400 rounded-2xl mx-auto flex items-center justify-center">
+                    <Users size={32} />
+                </div>
+
+                <div className="space-y-2">
+                    <h2 className="text-xl md:text-2xl font-black text-gray-900 dark:text-white">
+                        Nessuna Comunità Capi associata
+                    </h2>
+                    <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+                        Il tuo account non è ancora associato a un Gruppo Scout attivo. Seleziona il tuo gruppo per richiedere l'accesso o inserire il codice invito dei Capi Gruppo.
+                    </p>
+                </div>
+
+                <div className="pt-2 flex flex-col sm:flex-row gap-3 justify-center items-center">
+                    <button
+                        onClick={handleOpenTransfer}
+                        className="w-full sm:w-auto px-5 py-2.5 bg-scout-green text-white text-xs font-bold rounded-xl hover:bg-scout-green-dark flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
+                    >
+                        <ArrowRight size={15} /> Scegli il tuo Gruppo Scout
+                    </button>
+                    <button
+                        onClick={() => navigate('/')}
+                        className="w-full sm:w-auto px-4 py-2.5 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 text-gray-700 dark:text-gray-200 text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    >
+                        <Compass size={14} /> Esplora Mappa Pubblica
+                    </button>
+                </div>
+            </div>
+
+            {renderTransferModal()}
+        </div>
+    );
 
     function renderTransferModal() {
         if (!showTransfer) return null;
 
-        const filteredGruppi = gruppi.filter(g => {
+        const filteredGruppi = gruppi.filter((g) => {
             if (!groupSearch.trim()) return true;
             const q = groupSearch.toLowerCase();
             return (
@@ -364,8 +405,8 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
             <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
                 <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 max-w-md w-full shadow-2xl border border-gray-100 dark:border-gray-700 space-y-4">
                     <div className="flex items-center justify-between">
-                        <h3 className="font-black text-lg text-gray-900 dark:text-white">Cambia Gruppo Scout</h3>
-                        <button 
+                        <h3 className="font-black text-lg text-gray-900 dark:text-white">Scegli Gruppo Scout</h3>
+                        <button
                             type="button"
                             onClick={() => setShowTransfer(false)}
                             className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 font-bold text-sm cursor-pointer p-1"
@@ -375,7 +416,7 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                     </div>
 
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                        Se hai selezionato per errore un altro gruppo, cerca quello corretto per richiedere l'adesione:
+                        Cerca il tuo Gruppo Scout nella directory e invia la richiesta di adesione:
                     </p>
 
                     <form onSubmit={handleExecuteTransfer} className="space-y-3.5">
@@ -389,24 +430,26 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                                     type="text"
                                     value={groupSearch}
                                     onChange={(e) => setGroupSearch(e.target.value)}
-                                    placeholder="Es: Roma 10, Milano 2, Trani 1..."
+                                    placeholder="Es: Alfa 1, Beta 2..."
                                     className="w-full pl-8 pr-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-xs font-medium text-gray-900 dark:text-white outline-none focus:ring-1 focus:ring-scout-green"
                                 />
                             </div>
                         </div>
 
                         <div>
-                            <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Gruppo Selezionato*</label>
+                            <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">
+                                Gruppo Selezionato*
+                            </label>
                             <select
                                 value={selectedGroup ? String(selectedGroup.id) : ''}
                                 onChange={(e) => {
-                                    const found = gruppi.find(g => String(g.id) === e.target.value);
+                                    const found = gruppi.find((g) => String(g.id) === e.target.value);
                                     setSelectedGroup(found || null);
                                 }}
                                 className="w-full p-2.5 border border-gray-200 dark:border-gray-700 dark:bg-gray-900 rounded-xl text-xs md:text-sm font-bold text-gray-900 dark:text-white outline-none"
                             >
                                 <option value="">-- Seleziona Gruppo ({filteredGruppi.length} disponibili) --</option>
-                                {filteredGruppi.map(g => (
+                                {filteredGruppi.map((g) => (
                                     <option key={g.id} value={g.id}>
                                         {g.groupName} ({g.scoutZone} - {g.region})
                                     </option>
@@ -415,22 +458,22 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                         </div>
 
                         <div>
-                            <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Codice di Accesso CoCa (opzionale)</label>
-                            <input 
+                            <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">
+                                Codice Invito CoCa (opzionale)
+                            </label>
+                            <input
                                 type="text"
                                 value={transferPin}
                                 onChange={(e) => setTransferPin(e.target.value.toUpperCase())}
-                                placeholder="Inserisci il PIN del nuovo gruppo se lo conosci..."
+                                placeholder="Inserisci il codice invito fornito dai Capi Gruppo..."
                                 className="w-full p-2.5 border border-gray-200 dark:border-gray-700 dark:bg-gray-900 rounded-xl text-xs font-bold uppercase tracking-wider text-gray-900 dark:text-white outline-none"
                             />
                             <p className="text-[10px] text-gray-400 mt-1">
-                                💡 Con il PIN corretto accedi immediatamente. Senza PIN, serviranno 2 approvazioni di capi del nuovo gruppo.
+                                Con un codice invito valido entri subito come attivo; altrimenti la richiesta attende 2 approvazioni della CoCa.
                             </p>
                         </div>
 
-                        {transferError && (
-                            <p className="text-xs text-red-500 font-bold">{transferError}</p>
-                        )}
+                        {transferError && <p className="text-xs text-red-500 font-bold">{transferError}</p>}
 
                         <div className="flex gap-2 justify-end pt-2">
                             <button
@@ -445,7 +488,7 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                                 disabled={!selectedGroup || transferLoading}
                                 className="px-5 py-2 bg-scout-green text-white text-xs font-bold rounded-xl hover:bg-scout-green-dark disabled:opacity-50 cursor-pointer shadow-sm"
                             >
-                                {transferLoading ? 'Trasferimento...' : 'Conferma e Spostati'}
+                                {transferLoading ? 'Invio...' : 'Conferma'}
                             </button>
                         </div>
                     </form>

@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import { ListaAttesa, ImpostazioniIscrizione, FormBlock, FormQuestion } from '@/types';
-import { getUser, ensureFreshAuthSession } from './data';
-import { isOnline, getCachedData, setCachedData, enqueueOfflineWrite } from './offline';
+import { getUser, ensureFreshAuthSession, isActiveGroupMember } from './data';
+import { isOnline } from './offline';
 import { dispatchGroupNotification } from './notifications';
 
 export const CLASSI = [
@@ -142,47 +142,22 @@ export function getClasseAttuale(item: {
  * Supporta sia ID numerico che nome del gruppo scout con ripristino automatico della sessione.
  */
 export async function getListaAttesa(forceRefresh = false): Promise<ListaAttesa[]> {
-    let cacheKey = 'lista_attesa';
+    if (!isOnline()) return [];
     try {
-        if (isOnline()) {
-            await ensureFreshAuthSession(forceRefresh);
-        }
-
+        await ensureFreshAuthSession(forceRefresh);
         const currentUser = await getUser(undefined, forceRefresh);
-        const userGroupId = currentUser.groupId ? String(currentUser.groupId).trim() : '';
-        const userGroupName = currentUser.groupName ? String(currentUser.groupName).trim() : '';
+        if (!isActiveGroupMember(currentUser) || !currentUser.groupId) return [];
 
-        if (!userGroupId && !userGroupName) return [];
-
-        cacheKey = `lista_attesa_${userGroupId || userGroupName}`;
-
-        if (!isOnline()) {
-            const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('lista_attesa');
-            if (cached) return cached.map(mapDbRowToListaAttesa);
-            return [];
-        }
-
-        let query = supabase.from('lista_attesa').select('*');
-        const orClauses: string[] = [];
-        if (userGroupId) orClauses.push(`group_id.eq.${userGroupId}`);
-        if (userGroupName && userGroupName !== userGroupId) orClauses.push(`group_id.eq.${userGroupName}`);
-
-        if (orClauses.length > 0) {
-            query = query.or(orClauses.join(','));
-        }
-
-        const { data, error } = await query
+        const { data, error } = await supabase
+            .from('lista_attesa')
+            .select('*')
+            .eq('group_id', String(currentUser.groupId))
             .order('data_iscrizione', { ascending: true })
             .order('created_at', { ascending: true });
 
         if (error) throw error;
-        setCachedData(cacheKey, data);
-        setCachedData('lista_attesa', data);
         return (data || []).map(mapDbRowToListaAttesa);
-    } catch (error) {
-        console.error("Errore nel recupero della lista d'attesa:", error);
-        const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('lista_attesa');
-        if (cached) return cached.map(mapDbRowToListaAttesa);
+    } catch {
         return [];
     }
 }
@@ -194,39 +169,34 @@ export async function addIscritto(
     iscritto: Omit<ListaAttesa, 'id' | 'groupId' | 'createdAt'>
 ): Promise<ListaAttesa | null> {
     try {
+        if (!isOnline()) throw new Error('Connettiti a Internet per gestire la Lista d\'Attesa.');
         const currentUser = await getUser();
-        if (!currentUser.groupId) throw new Error('Utente non associato a un gruppo scout');
+        if (!isActiveGroupMember(currentUser) || !currentUser.groupId) {
+            throw new Error('Solo i capi con Comunità Capi attiva possono inserire iscritti.');
+        }
 
         const insertData = {
-            group_id: currentUser.groupId,
+            group_id: String(currentUser.groupId),
             nome_genitore: iscritto.nomeGenitore.trim(),
             telefono_genitore: iscritto.telefonoGenitore.trim(),
             nome_ragazzo: iscritto.nomeRagazzo.trim(),
             cognome_ragazzo: iscritto.cognomeRagazzo.trim(),
             data_nascita: iscritto.dataNascita,
-            classe: iscritto.classe,
+            classe: iscritto.classe?.trim() || null,
             data_iscrizione: iscritto.dataIscrizione,
-            note: (iscritto.note || '').trim()
+            note: iscritto.note?.trim() || null
         };
 
-        if (!isOnline()) {
-            const id = crypto.randomUUID();
-            enqueueOfflineWrite('insert', 'lista_attesa', { ...insertData, id });
-            return mapDbRowToListaAttesa({ ...insertData, id, created_at: new Date().toISOString() });
-        }
-
-        // Controllo preventivo anti-duplicati: verifica se esiste già un iscritto con stesso nome, cognome e data di nascita per questo gruppo
         const { data: existingDups } = await supabase
             .from('lista_attesa')
             .select('id')
-            .eq('group_id', currentUser.groupId)
+            .eq('group_id', String(currentUser.groupId))
             .ilike('nome_ragazzo', insertData.nome_ragazzo)
             .ilike('cognome_ragazzo', insertData.cognome_ragazzo)
             .eq('data_nascita', insertData.data_nascita)
             .limit(1);
 
         if (existingDups && existingDups.length > 0) {
-            console.warn('Iscritto già presente in lista d\'attesa per questo gruppo:', insertData);
             throw new Error('DUPLICATE_ENTRY');
         }
 
@@ -237,27 +207,20 @@ export async function addIscritto(
             .single();
 
         if (error) throw error;
-        
-        // Refresh local cache
-        await getListaAttesa();
-        
-        // Invia notifica Comunità Capi (In-App ed Email in base alle preferenze)
-        const author = currentUser.nickname || `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || 'Un capo';
+
+        // Notifica minimizzata: ZERO nominativi di minori o telefoni dei genitori in email/log
         dispatchGroupNotification({
-            groupId: currentUser.groupId,
+            groupId: String(currentUser.groupId),
             groupName: currentUser.groupName,
             category: 'lista_attesa',
             type: 'lista_attesa',
-            title: `📋 Nuovo iscritto in Lista d'Attesa: ${insertData.nome_ragazzo} ${insertData.cognome_ragazzo}`,
-            body: `${author} ha inserito ${insertData.nome_ragazzo} ${insertData.cognome_ragazzo} (${insertData.classe}) in Lista d'Attesa.`,
-            data: { 
-                nomeRagazzo: insertData.nome_ragazzo, 
-                cognomeRagazzo: insertData.cognome_ragazzo, 
-                classe: insertData.classe 
-            },
-            actionUrl: 'https://orme.pages.dev/lista-attesa',
-            actionLabel: 'Visualizza Lista d\'Attesa'
-        }).catch(err => console.warn('Errore invio notifica lista attesa manuale:', err));
+            title: '📋 Nuova voce in Lista d\'Attesa',
+            body: 'È stata registrata una nuova iscrizione nella Lista d\'Attesa del gruppo. Accedi ad Orme per consultare i dettagli in area protetta.',
+            data: { entryId: data.id },
+            actionUrl: '/lista-attesa',
+            actionLabel: 'Apri Lista d\'Attesa',
+            idempotencyKey: `waitlist-add:${data.id}`
+        }).catch(() => {});
 
         return mapDbRowToListaAttesa(data);
     } catch (error: any) {
@@ -277,32 +240,23 @@ export async function addIscrittiBatch(
 ): Promise<ListaAttesa[]> {
     if (iscritti.length === 0) return [];
     try {
+        if (!isOnline()) throw new Error('Connettiti a Internet per importare la Lista d\'Attesa.');
         const currentUser = await getUser();
-        if (!currentUser.groupId) throw new Error('Utente non associato a un gruppo scout');
+        if (!isActiveGroupMember(currentUser) || !currentUser.groupId) {
+            throw new Error('Solo i capi con Comunità Capi attiva possono importare iscritti.');
+        }
 
         const rowsToInsert = iscritti.map(iscritto => ({
-            group_id: currentUser.groupId,
+            group_id: String(currentUser.groupId),
             nome_genitore: iscritto.nomeGenitore.trim(),
             telefono_genitore: iscritto.telefonoGenitore.trim(),
             nome_ragazzo: iscritto.nomeRagazzo.trim(),
             cognome_ragazzo: iscritto.cognomeRagazzo.trim(),
             data_nascita: iscritto.dataNascita,
-            classe: iscritto.classe,
+            classe: iscritto.classe?.trim() || null,
             data_iscrizione: iscritto.dataIscrizione,
-            note: (iscritto.note || '').trim()
+            note: iscritto.note?.trim() || null
         }));
-
-        if (!isOnline()) {
-            rowsToInsert.forEach(row => {
-                const id = crypto.randomUUID();
-                enqueueOfflineWrite('insert', 'lista_attesa', { ...row, id });
-            });
-            // Update local cache manually
-            const currentCache = getCachedData<any[]>('lista_attesa') || [];
-            const newRows = rowsToInsert.map(row => ({ ...row, id: crypto.randomUUID(), created_at: new Date().toISOString() }));
-            setCachedData('lista_attesa', [...newRows, ...currentCache]);
-            return newRows.map(mapDbRowToListaAttesa);
-        }
 
         const { data, error } = await supabase
             .from('lista_attesa')
@@ -310,10 +264,6 @@ export async function addIscrittiBatch(
             .select();
 
         if (error) throw error;
-        
-        // Refresh local cache
-        await getListaAttesa();
-        
         return (data || []).map(mapDbRowToListaAttesa);
     } catch (error) {
         console.error("Errore nell'inserimento batch degli iscritti:", error);
@@ -322,73 +272,52 @@ export async function addIscrittiBatch(
 }
 
 /**
- * Inserimento pubblico per il form dei genitori (senza autenticazione).
+ * Intake pubblico separato per il modulo genitori (senza autenticazione).
+ * - Usa la RPC server-side submit_public_waitlist_entry (nessuna lettura anonima per dedup)
+ * - Valida finestra attiva, campi strutturati e rate-limit lato server
+ * - Restituisce sempre una risposta generica identica anche se ripetuta
+ * - Non salva mai in offline queue e non riempie campi facoltativi con dati inventati
  */
 export async function addIscrittoPubblico(
     groupId: string,
     iscritto: Omit<ListaAttesa, 'id' | 'groupId' | 'createdAt'>
-): Promise<boolean> {
-    try {
-        const insertData = {
-            group_id: groupId,
-            nome_genitore: iscritto.nomeGenitore.trim(),
-            telefono_genitore: iscritto.telefonoGenitore.trim(),
-            nome_ragazzo: iscritto.nomeRagazzo.trim(),
-            cognome_ragazzo: iscritto.cognomeRagazzo.trim(),
-            data_nascita: iscritto.dataNascita,
-            classe: iscritto.classe,
-            data_iscrizione: iscritto.dataIscrizione || new Date().toISOString().split('T')[0],
-            note: (iscritto.note || '').trim()
+): Promise<{ accepted: boolean; message: string }> {
+    if (!isOnline()) {
+        return {
+            accepted: false,
+            message: 'Connessione Internet assente. Connettiti per inviare la richiesta di iscrizione.'
         };
+    }
+    try {
+        const { data, error } = await supabase.rpc('submit_public_waitlist_entry', {
+            p_group_id: String(groupId).trim(),
+            p_nome_genitore: iscritto.nomeGenitore.trim(),
+            p_telefono_genitore: iscritto.telefonoGenitore.trim(),
+            p_nome_ragazzo: iscritto.nomeRagazzo.trim(),
+            p_cognome_ragazzo: iscritto.cognomeRagazzo.trim(),
+            p_data_nascita: iscritto.dataNascita,
+            p_classe: iscritto.classe?.trim() ? iscritto.classe.trim() : null,
+            p_note: iscritto.note?.trim() ? iscritto.note.trim() : null,
+        });
 
-        if (!isOnline()) {
-            enqueueOfflineWrite('insert', 'lista_attesa', { ...insertData, id: crypto.randomUUID() });
-            return true;
+        if (error) {
+            return {
+                accepted: false,
+                message: 'Impossibile completare la richiesta al momento. Riprova più tardi.'
+            };
         }
 
-        // Controllo preventivo anti-duplicati (idempotenza invio genitori)
-        const { data: existingDups } = await supabase
-            .from('lista_attesa')
-            .select('id')
-            .eq('group_id', groupId)
-            .ilike('nome_ragazzo', insertData.nome_ragazzo)
-            .ilike('cognome_ragazzo', insertData.cognome_ragazzo)
-            .eq('data_nascita', insertData.data_nascita)
-            .limit(1);
-
-        if (existingDups && existingDups.length > 0) {
-            console.warn('Iscritto già presente in lista d\'attesa, salvataggio idempotente:', insertData);
-            return true;
-        }
-
-        const { error } = await supabase
-            .from('lista_attesa')
-            .insert(insertData);
-
-        if (error) throw error;
-
-        // Invia notifica Comunità Capi per iscrizione ricevuta da modulo pubblico (In-App ed Email secondo preferenze)
-        dispatchGroupNotification({
-            groupId: String(groupId),
-            category: 'lista_attesa',
-            type: 'lista_attesa',
-            title: `📋 Nuovo iscritto in Lista d'Attesa: ${insertData.nome_ragazzo} ${insertData.cognome_ragazzo}`,
-            body: `È arrivata una nuova richiesta di iscrizione per ${insertData.nome_ragazzo} ${insertData.cognome_ragazzo} (${insertData.classe || 'Nuovo ragazzo'}). Genitore: ${insertData.nome_genitore} (Tel: ${insertData.telefono_genitore}).`,
-            data: { 
-                nomeRagazzo: insertData.nome_ragazzo, 
-                cognomeRagazzo: insertData.cognome_ragazzo, 
-                classe: insertData.classe,
-                nomeGenitore: insertData.nome_genitore,
-                telefonoGenitore: insertData.telefono_genitore,
-            },
-            actionUrl: 'https://orme.pages.dev/lista-attesa',
-            actionLabel: 'Visualizza Lista d\'Attesa'
-        }).catch(err => console.warn('Errore invio notifica lista attesa modulo pubblico:', err));
-
-        return true;
-    } catch (error) {
-        console.error("Errore nell'invio pubblico dell'iscrizione:", error);
-        return false;
+        return {
+            accepted: Boolean(data?.accepted),
+            message: data?.message || (data?.accepted
+                ? 'Richiesta ricevuta correttamente. Il gruppo scout ti contatterà all\'apertura delle iscrizioni.'
+                : 'Impossibile completare la richiesta. Verifica i dati inseriti.')
+        };
+    } catch {
+        return {
+            accepted: false,
+            message: 'Errore di comunicazione. Riprova più tardi.'
+        };
     }
 }
 
@@ -397,21 +326,22 @@ export async function addIscrittoPubblico(
  */
 export async function updateIscritto(iscritto: ListaAttesa): Promise<ListaAttesa | null> {
     try {
+        if (!isOnline()) throw new Error('Connettiti a Internet per modificare la Lista d\'Attesa.');
+        const currentUser = await getUser();
+        if (!isActiveGroupMember(currentUser) || !currentUser.groupId) {
+            throw new Error('Solo i capi con Comunità Capi attiva possono modificare la Lista d\'Attesa.');
+        }
+
         const updateData = {
             nome_genitore: iscritto.nomeGenitore.trim(),
             telefono_genitore: iscritto.telefonoGenitore.trim(),
             nome_ragazzo: iscritto.nomeRagazzo.trim(),
             cognome_ragazzo: iscritto.cognomeRagazzo.trim(),
             data_nascita: iscritto.dataNascita,
-            classe: iscritto.classe,
+            classe: iscritto.classe?.trim() || null,
             data_iscrizione: iscritto.dataIscrizione,
-            note: (iscritto.note || '').trim()
+            note: iscritto.note?.trim() || null
         };
-
-        if (!isOnline()) {
-            enqueueOfflineWrite('update', 'lista_attesa', updateData, { id: iscritto.id });
-            return iscritto;
-        }
 
         const { data, error } = await supabase
             .from('lista_attesa')
@@ -421,30 +351,20 @@ export async function updateIscritto(iscritto: ListaAttesa): Promise<ListaAttesa
             .single();
 
         if (error) throw error;
-        
-        // Refresh local cache
-        await getListaAttesa();
-        
-        // Invia notifica Comunità Capi (In-App ed Email in base alle preferenze)
-        try {
-            const currentUser = await getUser();
-            if (currentUser?.groupId) {
-                const author = currentUser.nickname || `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || 'Un capo';
-                dispatchGroupNotification({
-                    groupId: currentUser.groupId,
-                    groupName: currentUser.groupName,
-                    category: 'lista_attesa',
-                    type: 'lista_attesa',
-                    title: `📋 Modifica Lista d'Attesa: ${updateData.nome_ragazzo} ${updateData.cognome_ragazzo}`,
-                    body: `${author} ha modificato la scheda di ${updateData.nome_ragazzo} ${updateData.cognome_ragazzo} (${updateData.classe}).`,
-                    data: { id: iscritto.id },
-                    actionUrl: 'https://orme.pages.dev/lista-attesa',
-                    actionLabel: 'Visualizza Lista d\'Attesa'
-                }).catch(err => console.warn('Errore invio notifica modifica lista attesa:', err));
-            }
-        } catch (e) {
-            console.warn('Errore utente per notifica updateIscritto:', e);
-        }
+
+        // Notifica minimizzata: ZERO nominativi di minori o telefoni dei genitori
+        dispatchGroupNotification({
+            groupId: String(currentUser.groupId),
+            groupName: currentUser.groupName,
+            category: 'lista_attesa',
+            type: 'lista_attesa',
+            title: '📋 Lista d\'Attesa aggiornata',
+            body: 'Una scheda della Lista d\'Attesa del gruppo è stata aggiornata. Accedi ad Orme per visualizzare i dettagli.',
+            data: { entryId: iscritto.id },
+            actionUrl: '/lista-attesa',
+            actionLabel: 'Apri Lista d\'Attesa',
+            idempotencyKey: `waitlist-upd:${iscritto.id}:${Date.now()}`
+        }).catch(() => {});
 
         return mapDbRowToListaAttesa(data);
     } catch (error) {
@@ -458,10 +378,9 @@ export async function updateIscritto(iscritto: ListaAttesa): Promise<ListaAttesa
  */
 export async function deleteIscritto(id: string): Promise<boolean> {
     try {
-        if (!isOnline()) {
-            enqueueOfflineWrite('delete', 'lista_attesa', null, { id });
-            return true;
-        }
+        if (!isOnline()) return false;
+        const currentUser = await getUser();
+        if (!isActiveGroupMember(currentUser)) return false;
 
         const { error } = await supabase
             .from('lista_attesa')
@@ -469,9 +388,6 @@ export async function deleteIscritto(id: string): Promise<boolean> {
             .eq('id', id);
 
         if (error) throw error;
-        
-        // Refresh local cache
-        await getListaAttesa();
         
         return true;
     } catch (error) {
@@ -504,32 +420,18 @@ function mapDbRowToListaAttesa(row: any): ListaAttesa {
  * Se non esistono nel database o la tabella non è pronta, restituisce null.
  */
 export async function getImpostazioniIscrizione(groupId: string): Promise<ImpostazioniIscrizione | null> {
-    const cacheKey = `impostazioni_iscrizione_${groupId}`;
-    if (!isOnline()) {
-        const cached = getCachedData<any>(cacheKey);
-        if (cached) return mapDbRowToImpostazioni(cached);
-        return null;
-    }
+    if (!isOnline()) return null;
     try {
         const { data, error } = await supabase
             .from('impostazioni_iscrizione')
             .select('*')
-            .eq('group_id', groupId)
+            .eq('group_id', String(groupId))
             .maybeSingle();
 
-        if (error) {
-            console.warn("Tabella impostazioni_iscrizione non trovata o errore di caricamento. Fallback al default.", error);
-            const cached = getCachedData<any>(cacheKey);
-            return cached ? mapDbRowToImpostazioni(cached) : null;
-        }
-        if (!data) return null;
-
-        setCachedData(cacheKey, data);
+        if (error || !data) return null;
         return mapDbRowToImpostazioni(data);
-    } catch (error) {
-        console.error("Errore nel recupero delle impostazioni iscrizione:", error);
-        const cached = getCachedData<any>(cacheKey);
-        return cached ? mapDbRowToImpostazioni(cached) : null;
+    } catch {
+        return null;
     }
 }
 
@@ -540,11 +442,14 @@ export async function saveImpostazioniIscrizione(
     settings: Omit<ImpostazioniIscrizione, 'groupId' | 'createdAt'>
 ): Promise<ImpostazioniIscrizione | null> {
     try {
+        if (!isOnline()) throw new Error('Connettiti a Internet per salvare le impostazioni.');
         const currentUser = await getUser();
-        if (!currentUser.groupId) throw new Error('Utente non associato a un gruppo scout');
+        if (!isActiveGroupMember(currentUser) || !currentUser.groupId) {
+            throw new Error('Solo i capi con Comunità Capi attiva possono modificare il modulo.');
+        }
 
         const upsertData: any = {
-            group_id: currentUser.groupId,
+            group_id: String(currentUser.groupId),
             form_title: settings.formTitle.trim(),
             welcome_title: settings.welcomeTitle.trim(),
             description_text: settings.descriptionText.trim(),
@@ -552,16 +457,14 @@ export async function saveImpostazioniIscrizione(
             banner_url: settings.bannerUrl.trim(),
             success_title: settings.successTitle.trim(),
             success_message: settings.successMessage.trim(),
-            disclaimer_text: settings.disclaimerText.trim()
+            disclaimer_text: settings.disclaimerText.trim(),
+            is_open: settings.isOpen ?? true,
+            open_from: settings.openFrom ?? null,
+            open_until: settings.openUntil ?? null
         };
 
         if (settings.formSchema !== undefined) {
             upsertData.form_schema = settings.formSchema;
-        }
-
-        if (!isOnline()) {
-            enqueueOfflineWrite('upsert', 'impostazioni_iscrizione', upsertData, { group_id: currentUser.groupId });
-            return mapDbRowToImpostazioni({ ...upsertData, created_at: new Date().toISOString() });
         }
 
         // Controlla se le impostazioni esistono già per questo gruppo
@@ -620,7 +523,6 @@ export async function saveImpostazioniIscrizione(
             }
         }
 
-        setCachedData(`impostazioni_iscrizione_${currentUser.groupId}`, result);
         return mapDbRowToImpostazioni(result);
     } catch (error) {
         console.error("Errore nel salvataggio delle impostazioni iscrizione:", error);
@@ -653,6 +555,9 @@ function mapDbRowToImpostazioni(row: any): ImpostazioniIscrizione {
         successMessage: row.success_message,
         disclaimerText: row.disclaimer_text,
         formSchema: formSchema,
+        isOpen: row.is_open ?? true,
+        openFrom: row.open_from ?? null,
+        openUntil: row.open_until ?? null,
         createdAt: row.created_at
     };
 }

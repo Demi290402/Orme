@@ -10,6 +10,7 @@ import {
     Check, X, ChevronDown
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { sanitizeHtml, sanitizeUrl } from '@/lib/sanitize';
 
 interface RichTextEditorProps {
     value: string;
@@ -162,14 +163,15 @@ export default function RichTextEditor({ value, onChange, minHeight = '150px', p
     const [cellTextAlign, setCellTextAlign] = useState<'left' | 'center' | 'right'>('left');
 
     useEffect(() => {
-        if (editorRef.current && editorRef.current.innerHTML !== value) {
-            editorRef.current.innerHTML = value || '';
+        const cleanVal = sanitizeHtml(value || '');
+        if (editorRef.current && editorRef.current.innerHTML !== cleanVal) {
+            editorRef.current.innerHTML = cleanVal;
         }
     }, [value]);
 
     const triggerChange = useCallback(() => {
         if (editorRef.current) {
-            onChange(editorRef.current.innerHTML);
+            onChange(sanitizeHtml(editorRef.current.innerHTML));
         }
     }, [onChange]);
 
@@ -231,13 +233,23 @@ export default function RichTextEditor({ value, onChange, minHeight = '150px', p
     };
 
     const insertImage = () => {
-        const url = prompt('Inserisci URL immagine:');
-        if (url) execCmd('insertImage', url);
+        const url = prompt('Inserisci URL immagine (solo https://):');
+        const safeUrl = sanitizeUrl(url);
+        if (!safeUrl) {
+            if (url) alert('URL immagine non valido: sono consentiti solo link http/https.');
+            return;
+        }
+        execCmd('insertImage', safeUrl);
     };
 
     const insertLink = () => {
-        const url = prompt('Inserisci URL link:');
-        if (url) execCmd('createLink', url);
+        const url = prompt('Inserisci URL link (http/https o mailto):');
+        const safeUrl = sanitizeUrl(url, { allowMailto: true });
+        if (!safeUrl) {
+            if (url) alert('URL non valido: inserisci un indirizzo http/https o mailto valido.');
+            return;
+        }
+        execCmd('createLink', safeUrl);
     };
 
     const handleInput = () => {
@@ -955,27 +967,8 @@ export default function RichTextEditor({ value, onChange, minHeight = '150px', p
                     const html = e.clipboardData.getData('text/html');
                     const text = e.clipboardData.getData('text/plain');
                     if (html) {
-                        const div = document.createElement('div');
-                        div.innerHTML = html;
-                        // Consente elementi formattati e tabelle complete
-                        const allowed = new Set([
-                            'b', 'i', 'u', 's', 'strong', 'em', 'ul', 'ol', 'li', 
-                            'p', 'br', 'h1', 'h2', 'h3', 'a', 'span',
-                            'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td'
-                        ]);
-                        Array.from(div.querySelectorAll('*')).reverse().forEach(el => {
-                            if (!allowed.has(el.tagName.toLowerCase())) {
-                                el.replaceWith(...Array.from(el.childNodes));
-                            } else {
-                                const keep = el.tagName.toLowerCase() === 'a' 
-                                    ? ['href'] 
-                                    : ['style', 'class', 'colspan', 'rowspan', 'width', 'align', 'border'];
-                                Array.from(el.attributes).forEach(a => {
-                                    if (!keep.includes(a.name)) el.removeAttribute(a.name);
-                                });
-                            }
-                        });
-                        document.execCommand('insertHTML', false, div.innerHTML);
+                        const cleanHtml = sanitizeHtml(html);
+                        document.execCommand('insertHTML', false, cleanHtml);
                     } else {
                         document.execCommand('insertText', false, text);
                     }

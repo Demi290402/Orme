@@ -8,11 +8,9 @@ export interface GroupEmailNotificationParams {
     subject?: string;
     title?: string;
     body: string;
-    candidateName?: string;
-    candidateNickname?: string;
     actionUrl?: string;
     actionLabel?: string;
-    recipientEmails?: string[];
+    idempotencyKey?: string;
 }
 
 export interface IssueReportParams {
@@ -33,162 +31,114 @@ export interface IssueReportParams {
     };
 }
 
+function generateIdempotencyKey(prefix: string): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return `${prefix}:${crypto.randomUUID()}`;
+    }
+    return `${prefix}:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`;
+}
+
 /**
- * Invia una notifica email all'intera Comunità Capi (membri attivi)
- * tramite la Supabase Edge Function 'send-email-notification'.
+ * Invia una notifica email ai destinatari autorizzati della Comunità Capi.
+ * - Richiede una sessione JWT autenticata (nessun fallback con anon key).
+ * - I destinatari sono calcolati ESCLUSIVAMENTE lato server sul gruppo canonico.
+ * - Non espone errori interni del provider email al client.
  */
-export async function sendGroupEmailNotification(params: GroupEmailNotificationParams): Promise<{ success: boolean; error?: string }> {
+export async function sendGroupEmailNotification(
+    params: GroupEmailNotificationParams
+): Promise<{ success: boolean; error?: string; deduplicated?: boolean }> {
     try {
-        const supabaseUrl = (import.meta as any).env.VITE_SUPABASE_URL;
-        const supabaseKey = (import.meta as any).env.VITE_SUPABASE_ANON_KEY;
-
-        let errorMsg: string | null = null;
-
-        // 1. Invio tramite Supabase Functions SDK
-        try {
-            const { data, error } = await supabase.functions.invoke('send-email-notification', {
-                body: params
-            });
-
-            if (error) {
-                errorMsg = error.message;
-                if ((error as any).context) {
-                    try {
-                        const ctxText = await (error as any).context.text();
-                        if (ctxText) errorMsg = ctxText;
-                    } catch {}
-                }
-            } else if (data && data.error) {
-                errorMsg = data.error;
-            } else {
-                return { success: true };
-            }
-        } catch (invokeErr: any) {
-            errorMsg = invokeErr.message || String(invokeErr);
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData?.session?.access_token) {
+            return { success: false, error: 'Sessione non autenticata' };
         }
 
-        // 2. Fallback via fetch diretta se il client SDK ha restituito un errore temporaneo
-        if (errorMsg && supabaseUrl && supabaseKey) {
-            try {
-                const res = await fetch(`${supabaseUrl}/functions/v1/send-email-notification`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'apikey': supabaseKey,
-                        'Authorization': `Bearer ${supabaseKey}`,
-                    },
-                    body: JSON.stringify(params),
-                });
+        // Non inviare mai liste di destinatari dal client
+        const payload = {
+            groupId: params.groupId,
+            groupName: params.groupName,
+            excludeUserId: params.excludeUserId,
+            type: params.type || 'generic',
+            subject: params.subject,
+            title: params.title,
+            body: params.body,
+            actionUrl: params.actionUrl,
+            actionLabel: params.actionLabel,
+            idempotencyKey: params.idempotencyKey || generateIdempotencyKey(`email:${params.type || 'generic'}:${params.groupId}`),
+        };
 
-                if (res.ok) {
-                    return { success: true };
-                }
-                const txt = await res.text();
-                return { success: false, error: txt || `HTTP ${res.status}` };
-            } catch (fetchErr: any) {
-                return { success: false, error: fetchErr.message || errorMsg };
-            }
+        const { data, error } = await supabase.functions.invoke('send-email-notification', {
+            body: payload,
+        });
+
+        if (error) {
+            return { success: false, error: 'Invio email non riuscito. Riprova più tardi.' };
         }
-
-        return { success: false, error: errorMsg || 'Errore sconosciuto durante l\'invio email' };
-    } catch (e: any) {
-        console.warn('sendGroupEmailNotification non riuscito:', e);
-        return { success: false, error: e.message || String(e) };
+        if (data && data.error) {
+            return { success: false, error: 'Invio email non autorizzato o non disponibile.' };
+        }
+        return { success: true, deduplicated: Boolean(data?.deduplicated) };
+    } catch {
+        return { success: false, error: 'Servizio email temporaneamente non disponibile.' };
     }
 }
 
 /**
- * Invia una segnalazione di problema/feedback alla mail del team (appormescout@gmail.com)
- * e registra la segnalazione nella tabella Supabase segnalazioni_problemi (se presente).
+ * Invia una segnalazione di problema/feedback al team Orme (destinatario fisso lato server).
+ * Richiede sessione autenticata; nessun destinatario è passato dal client.
  */
-export async function sendIssueReportNotification(params: IssueReportParams): Promise<{ success: boolean; error?: string }> {
-    // 1. Salva la segnalazione sul database per storicizzazione (opzionale, non blocca l'invio email)
+export async function sendIssueReportNotification(
+    params: IssueReportParams
+): Promise<{ success: boolean; error?: string }> {
     try {
-        await supabase.from('segnalazioni_problemi').insert({
-            user_id: params.userId || null,
-            reporter_name: params.reporterName,
-            reporter_email: params.reporterEmail,
-            reporter_group: params.reporterGroup || null,
-            category: params.category,
-            title: params.title,
-            description: params.description,
-            device_info: params.deviceInfo || null,
-            status: 'aperta'
-        });
-    } catch (dbErr) {
-        console.info('[sendIssueReportNotification] DB insert non disponibile (continuo con invio email):', dbErr);
-    }
+        const { data: sessionData } = await supabase.auth.getSession();
+        const authUser = sessionData?.session?.user;
+        if (!authUser) {
+            return { success: false, error: 'Accedi per inviare una segnalazione.' };
+        }
 
-    // 2. Invio email a appormescout@gmail.com tramite la Edge Function
-    const payload = {
-        type: 'segnalazione_problema',
-        recipientEmail: 'appormescout@gmail.com',
-        subject: `[Segnalazione Orme] ${params.category}: ${params.title}`,
-        title: params.title,
-        body: params.description,
-        reporterName: params.reporterName,
-        reporterEmail: params.reporterEmail,
-        reporterGroup: params.reporterGroup,
-        reporterRole: params.reporterRole,
-        issueCategory: params.category,
-        diagnosticInfo: params.deviceInfo
-    };
-
-    try {
-        const supabaseUrl = (import.meta as any).env.VITE_SUPABASE_URL;
-        const supabaseKey = (import.meta as any).env.VITE_SUPABASE_ANON_KEY;
-
-        let errorMsg: string | null = null;
-
+        // 1. Salva la segnalazione sul database (user_id sempre dall'identità autenticata)
         try {
-            const { data, error } = await supabase.functions.invoke('send-email-notification', {
-                body: payload
+            await supabase.from('segnalazioni_problemi').insert({
+                user_id: authUser.id,
+                reporter_name: params.reporterName,
+                reporter_email: params.reporterEmail,
+                reporter_group: params.reporterGroup || null,
+                category: params.category,
+                title: params.title,
+                description: params.description,
+                device_info: params.deviceInfo || null,
+                status: 'aperta',
             });
-
-            if (error) {
-                errorMsg = error.message;
-                if ((error as any).context) {
-                    try {
-                        const ctxText = await (error as any).context.text();
-                        if (ctxText) errorMsg = ctxText;
-                    } catch {}
-                }
-            } else if (data && data.error) {
-                errorMsg = data.error;
-            } else {
-                return { success: true };
-            }
-        } catch (invokeErr: any) {
-            errorMsg = invokeErr.message || String(invokeErr);
+        } catch {
+            // Non blocca l'invio email se la tabella storica non è raggiungibile
         }
 
-        // Fallback REST fetch diretta
-        if (errorMsg && supabaseUrl && supabaseKey) {
-            try {
-                const res = await fetch(`${supabaseUrl}/functions/v1/send-email-notification`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'apikey': supabaseKey,
-                        'Authorization': `Bearer ${supabaseKey}`,
-                    },
-                    body: JSON.stringify(payload),
-                });
+        // 2. Invio email tramite Edge Function con destinatario determinato lato server
+        const payload = {
+            type: 'segnalazione_problema',
+            subject: `[Segnalazione Orme] ${params.category}: ${params.title}`,
+            title: params.title,
+            body: params.description,
+            reporterName: params.reporterName,
+            reporterGroup: params.reporterGroup,
+            reporterRole: params.reporterRole,
+            issueCategory: params.category,
+            diagnosticInfo: params.deviceInfo,
+            idempotencyKey: generateIdempotencyKey(`issue:${authUser.id}`),
+        };
 
-                if (res.ok) {
-                    return { success: true };
-                }
-                const txt = await res.text();
-                return { success: false, error: txt || `HTTP ${res.status}` };
-            } catch (fetchErr: any) {
-                return { success: false, error: fetchErr.message || errorMsg };
-            }
+        const { data, error } = await supabase.functions.invoke('send-email-notification', {
+            body: payload,
+        });
+
+        if (error || data?.error) {
+            return { success: false, error: 'Impossibile inviare la segnalazione al momento. Usa il link email di emergenza.' };
         }
 
-        return { success: false, error: errorMsg || 'Errore durante l\'invio della segnalazione' };
-    } catch (e: any) {
-        console.error('sendIssueReportNotification errore:', e);
-        return { success: false, error: e.message || String(e) };
+        return { success: true };
+    } catch {
+        return { success: false, error: 'Impossibile inviare la segnalazione al momento.' };
     }
 }
 
@@ -211,30 +161,30 @@ export function buildReportMailtoUrl(params: {
 }): string {
     const subject = `[Segnalazione Orme] ${params.category}: ${params.title || 'Richiesta di supporto'}`;
     const bodyLines = [
-        `Ciao team di Orme,`,
-        ``,
-        `Desidero inviare la seguente segnalazione:`,
-        ``,
+        'Ciao team di Orme,',
+        '',
+        'Desidero inviare la seguente segnalazione:',
+        '',
         `CATEGORIA: ${params.category}`,
         `TITOLO: ${params.title}`,
-        ``,
-        `DESCRIZIONE DETTAGLIATA:`,
+        '',
+        'DESCRIZIONE DETTAGLIATA:',
         params.description,
-        ``,
-        `----------------------------------------`,
-        `DATI SEGNALATORE:`,
+        '',
+        '----------------------------------------',
+        'DATI SEGNALATORE:',
         `Nome: ${params.reporterName || 'Utente Orme'}`,
         `Gruppo: ${params.reporterGroup || 'Non specificato'}`,
-        ``,
+        '',
         ...(params.deviceInfo ? [
-            `DATI TECNICI DEL DISPOSITIVO:`,
+            'DATI TECNICI DEL DISPOSITIVO:',
             `- Sistema Operativo: ${params.deviceInfo.os || 'N/A'}`,
             `- Browser: ${params.deviceInfo.browser || 'N/A'}`,
             `- Risoluzione Schermo: ${params.deviceInfo.screenSize || 'N/A'}`,
             `- Pagina da cui è partita la segnalazione: ${params.deviceInfo.currentUrl || 'N/A'}`,
-            ``
+            '',
         ] : []),
-        `Buona caccia e buona strada! 🐾`
+        'Buona caccia e buona strada! 🐾',
     ];
 
     return `mailto:appormescout@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines.join('\n'))}`;

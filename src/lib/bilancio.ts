@@ -1,73 +1,47 @@
 import { supabase } from './supabase';
 import { BilancioMovimento, BrancaType } from '@/types';
-import { getUser, ensureFreshAuthSession } from './data';
-import { isOnline, getCachedData, setCachedData } from './offline';
+import { getUser, ensureFreshAuthSession, isActiveGroupMember } from './data';
+import { isOnline } from './offline';
 
 /**
- * Recupera tutti i movimenti di bilancio associati al gruppo dell'utente corrente.
+ * Recupera tutti i movimenti di bilancio associati al gruppo canonico attivo dell'utente.
+ * Nessun dato finanziario viene salvato in cache condivisa localStorage.
  */
 export async function getMovimenti(forceRefresh = false): Promise<BilancioMovimento[]> {
-    let cacheKey = 'bilancio';
+    if (!isOnline()) return [];
     try {
-        if (isOnline()) {
-            await ensureFreshAuthSession(forceRefresh);
-        }
-
+        await ensureFreshAuthSession(forceRefresh);
         const currentUser = await getUser(undefined, forceRefresh).catch(() => null);
-        if (!currentUser) return [];
+        if (!isActiveGroupMember(currentUser) || !currentUser?.groupId) return [];
 
-        const userGroupId = currentUser.groupId ? String(currentUser.groupId).trim() : '';
-        const userGroupName = currentUser.groupName ? String(currentUser.groupName).trim() : '';
-        if (!userGroupId && !userGroupName) return [];
-
-        cacheKey = `bilancio_${userGroupId || userGroupName}`;
-
-        if (!isOnline()) {
-            const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('bilancio');
-            if (cached) return cached.map(mapDbMovimentoToMovimento);
-            return [];
-        }
-
-        let query = supabase.from('bilancio').select('*');
-        const orClauses: string[] = [];
-        if (userGroupId) orClauses.push(`group_id.eq.${userGroupId}`);
-        if (userGroupName && userGroupName !== userGroupId) orClauses.push(`group_id.eq.${userGroupName}`);
-
-        if (orClauses.length > 0) {
-            query = query.or(orClauses.join(','));
-        }
-
-        const { data, error } = await query
+        const { data, error } = await supabase
+            .from('bilancio')
+            .select('*')
+            .eq('group_id', String(currentUser.groupId))
             .order('data', { ascending: false })
             .order('created_at', { ascending: false });
 
         if (error) throw error;
-        setCachedData(cacheKey, data);
-        setCachedData('bilancio', data);
         return (data || []).map(mapDbMovimentoToMovimento);
-    } catch (error) {
-        console.error('Error fetching budget movements:', error);
-        const cached = getCachedData<any[]>(cacheKey) || getCachedData<any[]>('bilancio');
-        if (cached) return cached.map(mapDbMovimentoToMovimento);
+    } catch {
         return [];
     }
 }
 
-/**
- * Aggiunge un nuovo movimento di bilancio.
- */
 export async function addMovimento(
     movimento: Omit<BilancioMovimento, 'id' | 'groupId' | 'createdBy' | 'createdAt'>
 ): Promise<BilancioMovimento | null> {
+    if (!isOnline()) return null;
     try {
         const currentUser = await getUser();
-        const resolvedGroupId = (currentUser?.groupId ? String(currentUser.groupId).trim() : '') || (currentUser?.groupName ? String(currentUser.groupName).trim() : '');
-        if (!resolvedGroupId) throw new Error('Utente non associato a un gruppo scout');
+        if (!isActiveGroupMember(currentUser) || !currentUser.groupId) {
+            throw new Error('Solo i capi con Comunità Capi attiva possono modificare il bilancio.');
+        }
 
         const { data, error } = await supabase
             .from('bilancio')
             .insert({
-                group_id: resolvedGroupId,
+                group_id: String(currentUser.groupId),
                 titolo: movimento.titolo.trim(),
                 importo: movimento.importo,
                 tipo: movimento.tipo,
@@ -75,24 +49,24 @@ export async function addMovimento(
                 categoria: movimento.categoria || 'Altro',
                 data: movimento.data,
                 note: (movimento.note || '').trim(),
-                created_by: currentUser.id
+                created_by: currentUser.id,
             })
             .select()
             .single();
 
         if (error) throw error;
         return mapDbMovimentoToMovimento(data);
-    } catch (error) {
-        console.error('Error adding budget movement:', error);
+    } catch {
         return null;
     }
 }
 
-/**
- * Aggiorna un movimento di bilancio esistente.
- */
 export async function updateMovimento(movimento: BilancioMovimento): Promise<BilancioMovimento | null> {
+    if (!isOnline()) return null;
     try {
+        const currentUser = await getUser();
+        if (!isActiveGroupMember(currentUser)) return null;
+
         const { data, error } = await supabase
             .from('bilancio')
             .update({
@@ -102,7 +76,7 @@ export async function updateMovimento(movimento: BilancioMovimento): Promise<Bil
                 branca: movimento.branca,
                 categoria: movimento.categoria || 'Altro',
                 data: movimento.data,
-                note: (movimento.note || '').trim()
+                note: (movimento.note || '').trim(),
             })
             .eq('id', movimento.id)
             .select()
@@ -110,33 +84,25 @@ export async function updateMovimento(movimento: BilancioMovimento): Promise<Bil
 
         if (error) throw error;
         return mapDbMovimentoToMovimento(data);
-    } catch (error) {
-        console.error('Error updating budget movement:', error);
+    } catch {
         return null;
     }
 }
 
-/**
- * Elimina un movimento di bilancio.
- */
 export async function deleteMovimento(id: string): Promise<boolean> {
+    if (!isOnline()) return false;
     try {
-        const { error } = await supabase
-            .from('bilancio')
-            .delete()
-            .eq('id', id);
+        const currentUser = await getUser();
+        if (!isActiveGroupMember(currentUser)) return false;
 
+        const { error } = await supabase.from('bilancio').delete().eq('id', id);
         if (error) throw error;
         return true;
-    } catch (error) {
-        console.error('Error deleting budget movement:', error);
+    } catch {
         return false;
     }
 }
 
-/**
- * Helper per mappare la riga del database al tipo TypeScript BilancioMovimento
- */
 function mapDbMovimentoToMovimento(row: any): BilancioMovimento {
     return {
         id: row.id,
@@ -149,6 +115,6 @@ function mapDbMovimentoToMovimento(row: any): BilancioMovimento {
         data: row.data,
         note: row.note,
         createdBy: row.created_by,
-        createdAt: row.created_at
+        createdAt: row.created_at,
     };
 }

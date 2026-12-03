@@ -68,6 +68,24 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: UserNotificationPreferences = {
 export type MembershipStatus = 'attivo' | 'in_attesa' | 'uscito';
 export type GroupRole = 'capo_gruppo' | 'capo';
 
+export interface GroupInvite {
+    id: string;
+    groupId: string;
+    codeHint: string;
+    createdAt: string;
+    expiresAt: string;
+    maxUses: number;
+    usesCount: number;
+    revokedAt?: string | null;
+}
+
+export interface LocationPrivateContacts {
+    locationId: string;
+    contacts: LocationContact[];
+    email?: string;
+    emails?: string[];
+}
+
 export type TipoCorso = 'CFT' | 'CFM LC' | 'CFM EG' | 'CFM RS' | 'CFA' | 'Campo Bibbia' | 'CAM LC' | 'CAM EG' | 'CAM RS';
 
 export interface CorsoFormazione {
@@ -429,6 +447,9 @@ export interface ImpostazioniIscrizione {
     successMessage: string;
     disclaimerText: string;
     formSchema?: FormBlock[];
+    isOpen?: boolean;
+    openFrom?: string | null;
+    openUntil?: string | null;
     createdAt?: string;
 }
 

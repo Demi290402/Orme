@@ -150,6 +150,12 @@ export default function LocationCard({ location, unreadModificationsCount }: Loc
                                 {location.accantonamentoCapacity} a terra
                             </span>
                         )}
+                        {(location.restrictions || []).some(r => r.toLowerCase().includes('acqua non potabile')) && (
+                            <span className="bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300 dark:border-red-800/70 px-2 py-0.5 rounded-lg flex items-center gap-1 border border-red-300 font-bold">
+                                <AlertCircle size={13} className="text-red-600 dark:text-red-400" />
+                                Acqua non potabile
+                            </span>
+                        )}
                         {location.restrictions && location.restrictions.length > 0 && (
                             <span className="bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800/60 px-2 py-0.5 rounded-lg flex items-center gap-1 border border-red-200/80">
                                 <AlertCircle size={13} className="text-red-600 dark:text-red-400" />

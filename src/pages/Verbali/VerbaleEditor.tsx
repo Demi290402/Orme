@@ -7,7 +7,6 @@ import {
     CheckCircle2, AlertCircle, Puzzle, MoreVertical, X, Calendar, FileDown,
     RotateCw
 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
 import { getMembriCoCa, saveVerbale, getVerbali, getVerbaleById, getImpostazioniVerbali, calculateScoutYear, formatScoutYear } from '@/lib/verbali';
 import { exportVerbaleToPdf } from '@/utils/pdfExport';
 import { exportVerbaleToDocx } from '@/utils/docxExport';
@@ -16,7 +15,9 @@ import { cn, formatTimeHHMM } from '@/lib/utils';
 import { getUser, getCachedCurrentUser } from '@/lib/data';
 import VerbaleHeader from '@/components/VerbaleHeader';
 import RichTextEditor from '@/components/RichTextEditor';
-import { dispatchGroupNotification, getLocalNotificationPreferences } from '@/lib/notifications';
+import { dispatchGroupNotification } from '@/lib/notifications';
+import { sendGroupEmailNotification } from '@/lib/emailNotification';
+import { sanitizeHtml } from '@/lib/sanitize';
 import { addPointsWithStats } from '@/lib/gamification';
 
 type TabType = 'presenze' | 'odg' | 'sezioni' | 'anteprima';
@@ -345,165 +346,26 @@ const handleNotifyInApp = async () => {
         const emailBody = `${authorName} ha ${actionLabel} il verbale del ${dateStr}. Aprilo su Orme per consultare l'ordine del giorno e le decisioni prese: ${window.location.origin}/verbali/visualizza/${v.id || id || ''}`;
 
         try {
-            const supabaseUrl = (import.meta as any).env.VITE_SUPABASE_URL;
-            const supabaseKey = (import.meta as any).env.VITE_SUPABASE_ANON_KEY;
+            const emailRes = await sendGroupEmailNotification({
+                groupId: targetGroupId,
+                groupName: currentUser?.groupName || '',
+                type: 'verbale',
+                subject: emailSubject,
+                title: emailSubject,
+                body: emailBody,
+                actionUrl: `/verbali/visualizza/${v.id || id || ''}`,
+                actionLabel: 'Leggi il Verbale su Orme',
+                idempotencyKey: `verbale-email:${v.id || id || 'new'}:${v.updatedAt || Date.now()}`,
+            });
 
-            // Filtra i destinatari in base alle preferenze notifica verbali (incluso chi lo pubblica se attivo)
-            let recipientEmails: string[] = [];
-            try {
-                const { data: usersData } = await supabase
-                    .from('users')
-                    .select('id, email, membership_status, notification_preferences')
-                    .or(`group_id.eq.${targetGroupId},group_name.eq.${targetGroupId}`);
-
-                const inactiveUserIds = new Set<string>();
-                try {
-                    const { data: inactiveMembri } = await supabase
-                        .from('membri')
-                        .select('user_id')
-                        .eq('attivo', false)
-                        .or(`group_id.eq.${targetGroupId},group_id.eq.${targetGroupId}`);
-                    if (inactiveMembri) {
-                        inactiveMembri.forEach((m: any) => {
-                            if (m.user_id) inactiveUserIds.add(m.user_id);
-                        });
-                    }
-                } catch (_e) {}
-
-                if (usersData && usersData.length > 0) {
-                    const localPrefs = getLocalNotificationPreferences();
-                    for (const u of usersData) {
-                        // Filtro esclusione capi non attivi (usciti, in attesa o archiviati come storici)
-                        const status = (u.membership_status || 'attivo').trim().toLowerCase();
-                        if (status === 'uscito' || status === 'in_attesa' || status === 'sospeso' || status === 'rifiutato') {
-                            continue;
-                        }
-                        if (inactiveUserIds.has(u.id)) {
-                            continue;
-                        }
-
-                        let pref = 'entrambe';
-                        if (u.id === currentUser.id) {
-                            pref = localPrefs.verbali ?? 'entrambe';
-                        } else if (u.notification_preferences?.verbali) {
-                            pref = u.notification_preferences.verbali;
-                        }
-                        if (pref === 'entrambe' || pref === 'email') {
-                            const em = (u.email || '').trim().toLowerCase();
-                            if (em && em.includes('@') && !em.includes('example.com')) {
-                                recipientEmails.push(em);
-                            }
-                        }
-                    }
-                }
-            } catch (err) {
-                console.warn('Errore lettura preferenze email verbali, fallback default:', err);
-            }
-
-            recipientEmails = Array.from(new Set(recipientEmails));
-
-            let errorMsg: string | null = null;
-
-            // 1. Invio tramite Supabase Functions SDK
-            try {
-                const emailPayload: any = {
-                    groupId: targetGroupId,
-                    groupName: currentUser?.groupName || '',
-                    type: 'verbale',
-                    subject: emailSubject,
-                    body: emailBody,
-                    actionUrl: 'https://orme.pages.dev/verbali',
-                    actionLabel: 'Leggi il Verbale su Orme'
-                };
-                if (recipientEmails.length > 0) {
-                    emailPayload.recipientEmails = recipientEmails;
-                }
-
-                const { data, error } = await supabase.functions.invoke('send-email-notification', {
-                    body: emailPayload
-                });
-
-                if (error) {
-                    errorMsg = error.message;
-                    if ((error as any).context) {
-                        try {
-                            const ctxText = await (error as any).context.text();
-                            if (ctxText) errorMsg = ctxText;
-                        } catch {}
-                    }
-                } else if (data && data.error) {
-                    errorMsg = data.error;
-                }
-            } catch (invokeErr: any) {
-                errorMsg = invokeErr.message || String(invokeErr);
-            }
-
-            // 2. Direct fetch fallback if invoke returned error
-            if (errorMsg && supabaseUrl && supabaseKey) {
-                try {
-                    const res = await fetch(`${supabaseUrl}/functions/v1/send-email-notification`, {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'apikey': supabaseKey,
-                            'Authorization': `Bearer ${supabaseKey}`,
-                        },
-                        body: JSON.stringify({
-                            groupId: targetGroupId,
-                            groupName: currentUser?.groupName || '',
-                            type: 'verbale',
-                            subject: emailSubject,
-                            body: emailBody,
-                            actionUrl: 'https://orme.pages.dev/verbali',
-                            actionLabel: 'Leggi il Verbale su Orme'
-                        }),
-                    });
-
-                    if (res.ok) {
-                        errorMsg = null;
-                    } else {
-                        const directText = await res.text();
-                        errorMsg = directText || `Errore HTTP ${res.status}`;
-                    }
-                } catch (fetchErr: any) {
-                    errorMsg = fetchErr.message || errorMsg;
-                }
-            }
-
-            if (errorMsg) {
-                throw new Error(errorMsg);
+            if (!emailRes.success) {
+                throw new Error(emailRes.error || 'Invio email non riuscito.');
             }
 
             setNotifyStatus(s => ({ ...s, email: 'done' }));
             setEmailErrorDetails(null);
         } catch (e: any) {
-            console.error('handleNotifyEmail error:', e);
-            const raw = String(e?.message || e || '');
-            let userMsg = 'Si è verificato un errore durante l\'invio automatico.';
-
-            if (raw.includes('BREVO_API_KEY') || raw.includes('segreti')) {
-                userMsg = 'La chiave segreta BREVO_API_KEY non è configurata in Supabase.';
-            } else if (raw.includes('404') || raw.includes('not found') || raw.includes('Function not found') || raw.includes('Failed to send request')) {
-                userMsg = 'La funzione server di invio email ("send-email-notification") non è attiva o distribuita su Supabase.';
-            } else if (raw.includes('unrecognised IP') || raw.includes('authorised_ips')) {
-                userMsg = 'Brevo ha bloccato la richiesta per sicurezza (IP cloud non riconosciuto). Disattiva la restrizione degli IP nelle impostazioni di Brevo per autorizzare il cloud di Supabase.';
-            } else if (raw.includes('sender') || raw.includes('verified') || raw.includes('invalid_parameter')) {
-                userMsg = 'L\'indirizzo mittente (appormescout@gmail.com) non è verificato nel tuo account Brevo.';
-            } else if (raw.includes('Campi obbligatori')) {
-                userMsg = 'Dati del gruppo scout mancanti o non associati al verbale.';
-            } else if (raw.includes('Nessun destinatario')) {
-                userMsg = 'Nessun indirizzo email trovato tra i membri registrati per il tuo gruppo scout.';
-            } else {
-                try {
-                    const parsed = JSON.parse(raw);
-                    if (parsed.error) userMsg = parsed.error;
-                    else if (parsed.message) userMsg = parsed.message;
-                } catch {
-                    userMsg = raw;
-                }
-            }
-
-            setEmailErrorDetails(userMsg);
+            setEmailErrorDetails(e?.message || 'Impossibile inviare l\'email in questo momento. Riprova più tardi.');
             setNotifyStatus(s => ({ ...s, email: 'error' }));
         }
     };
@@ -1667,7 +1529,7 @@ const handleNotifyInApp = async () => {
                                                             </div>
                                                             <div 
                                                                 className="text-[12px] leading-relaxed text-justify pl-6 prose prose-sm max-w-none prose-p:m-0 overflow-x-auto break-words"
-                                                                dangerouslySetInnerHTML={{ __html: punto.contenuto }}
+                                                                dangerouslySetInnerHTML={{ __html: sanitizeHtml(punto.contenuto) }}
                                                             />
                                                         </div>
                                                     ))}
@@ -1683,7 +1545,7 @@ const handleNotifyInApp = async () => {
                                                                             <div className="font-bold text-[11px]">- {r.branca}</div>
                                                                             <div 
                                                                                 className="text-[12px] leading-relaxed text-justify pl-4 italic opacity-80 prose prose-sm max-w-none prose-p:m-0"
-                                                                                dangerouslySetInnerHTML={{ __html: r.contenuto }}
+                                                                                dangerouslySetInnerHTML={{ __html: sanitizeHtml(r.contenuto) }}
                                                                             />
                                                                         </div>
                                                                     ))}
@@ -1886,29 +1748,16 @@ const handleNotifyInApp = async () => {
                                         </button>
                                     </div>
 
-                                    {/* Error Details Alert */}
+                                    {/* Error Details Alert (nessun dettaglio interno provider) */}
                                     {emailErrorDetails && (
                                         <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 rounded-xl text-xs text-red-700 dark:text-red-300 space-y-1.5 animate-in fade-in duration-200">
                                             <div className="flex items-start gap-2">
                                                 <AlertCircle size={15} className="shrink-0 text-red-500 mt-0.5" />
                                                 <div className="flex-1">
-                                                    <p className="font-bold">Dettagli errore invio email:</p>
+                                                    <p className="font-bold">Invio email non riuscito</p>
                                                     <p className="text-[11px] leading-relaxed mt-0.5 opacity-90">{emailErrorDetails}</p>
-                                                    {(emailErrorDetails.includes('Brevo') && emailErrorDetails.includes('IP')) && (
-                                                        <a
-                                                            href="https://app.brevo.com/security/authorised_ips"
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
-                                                        >
-                                                            Apri sicurezza Brevo (Disattiva restrizione IP) ↗
-                                                        </a>
-                                                    )}
                                                 </div>
                                             </div>
-                                            <p className="text-[10px] text-gray-500 dark:text-gray-400 italic pt-1 border-t border-red-200/50 dark:border-red-800/40">
-                                                Verifica che il tuo account Brevo consenta l'invio dal cloud di Supabase prima di riprovare.
-                                            </p>
                                         </div>
                                     )}
 

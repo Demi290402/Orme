@@ -7,6 +7,7 @@ import { saveAs } from 'file-saver';
 import { Verbale, MembroCoCa, User } from '@/types';
 import { calculateScoutYear, formatScoutYear } from '@/lib/verbali';
 import { formatTimeHHMM } from '@/lib/utils';
+import { sanitizeHtml } from '@/lib/sanitize';
 
 function formatSafeDate(dStr?: string): string {
     if (!dStr) return '';
@@ -64,7 +65,7 @@ function parseColorToHex(colorStr?: string): string | undefined {
 function cleanText(html: string): string {
     if (!html) return "";
     const tmp = document.createElement("DIV");
-    tmp.innerHTML = html;
+    tmp.innerHTML = sanitizeHtml(html);
     const text = tmp.textContent || tmp.innerText || "";
     return sanitizeDocxText(text);
 }
@@ -363,7 +364,7 @@ function parseHtmlToDocxParagraphs(html: string, baseOptions: any = {}): (Paragr
     if (!html || !html.trim()) return [];
 
     const container = document.createElement("DIV");
-    container.innerHTML = html;
+    container.innerHTML = sanitizeHtml(html);
 
     const result: (Paragraph | Table)[] = [];
     Array.from(container.childNodes).forEach(child => {

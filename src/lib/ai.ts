@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { sanitizeInternalRedirect } from './sanitize';
 
 export interface AIMessage {
     role: 'user' | 'model';
@@ -12,47 +13,79 @@ export interface AkelaChatResponse {
     redirectPath?: string;
 }
 
+export function isAkelaFeatureEnabled(): boolean {
+    const flag = (import.meta as any).env?.VITE_AKELA_ENABLED;
+    if (flag === undefined || flag === null || flag === '') return true;
+    return String(flag).trim().toLowerCase() !== 'false';
+}
+
 /**
- * Invia una richiesta all'intelligenza di Akela tramite la Supabase Edge Function sicura.
- * Custodisce la chiave API lato server, garantisce zero configurazioni per l'utente finale
- * e gestisce il limite giornaliero di token.
+ * Invia una richiesta all'assistente Akela tramite la Supabase Edge Function sicura.
+ * - Identità e quota giornaliera atomica sono gestite ESCLUSIVAMENTE lato server (JWT).
+ * - Non invia mai clientUserId e non espone errori interni o nomi di segreti al client.
  */
 export async function askAkelaBot(
     history: AIMessage[],
-    prompt: string,
-    clientUserId?: string
+    prompt: string
 ): Promise<AkelaChatResponse> {
+    if (!isAkelaFeatureEnabled()) {
+        throw new Error('Akela è temporaneamente disabilitato dall\'amministratore.');
+    }
+
+    const cleanPrompt = prompt.trim().slice(0, 1500);
+    if (!cleanPrompt) {
+        throw new Error('Inserisci una domanda per Akela.');
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session?.access_token) {
+        throw new Error('Accedi con una Comunità Capi attiva per usare Akela.');
+    }
+
+    // Limita la cronologia inviata agli ultimi 8 turni e 1000 caratteri per turno
+    const trimmedHistory = history.slice(-8).map((m) => ({
+        role: m.role === 'model' ? 'model' : 'user',
+        text: String(m.text || '').slice(0, 1000),
+    }));
+
     const { data, error } = await supabase.functions.invoke('akela-chat', {
         body: {
-            prompt,
-            history,
-            clientUserId,
+            prompt: cleanPrompt,
+            history: trimmedHistory,
         },
     });
 
     if (error) {
-        let errorDetails = error.message;
-        if ((error as any).context) {
-            try {
-                const ctx = await (error as any).context.text();
-                if (ctx) errorDetails = ctx;
-            } catch {}
+        const status = Number((error as any)?.context?.status || 0);
+        if (status === 401 || status === 403) {
+            throw new Error('Akela è riservato ai capi con Comunità Capi attiva.');
         }
-        console.error('Errore invocazione akela-chat:', errorDetails);
-        throw new Error(errorDetails || 'Errore di connessione con Akela');
+        if (status === 429) {
+            throw new Error('Hai raggiunto il limite giornaliero di messaggi per Akela. Torna domani!');
+        }
+        if (status === 503) {
+            throw new Error('Akela è temporaneamente disabilitato.');
+        }
+        throw new Error('Impossibile contattare Akela al momento. Riprova tra poco.');
     }
 
-    if (!data) {
-        throw new Error('Nessuna risposta ricevuta da Akela');
+    if (!data || data.error) {
+        if (data?.code === 'QUOTA_EXCEEDED') {
+            throw new Error('Hai raggiunto il limite giornaliero di messaggi per Akela. Torna domani!');
+        }
+        if (data?.code === 'AKELA_DISABLED') {
+            throw new Error('Akela è temporaneamente disabilitato.');
+        }
+        throw new Error('Nessuna risposta ricevuta da Akela. Riprova più tardi.');
     }
 
-    let reply = data.reply || '';
+    let reply = String(data.reply || '');
     let redirectPath: string | undefined = undefined;
 
-    // Rileva ed estrae l'eventuale tag di navigazione [REDIRECT: /percorso]
     const redirectMatch = reply.match(/\[REDIRECT:\s*(\/[a-zA-Z0-9_\-/]*)\]/i);
     if (redirectMatch) {
-        redirectPath = redirectMatch[1];
+        const safePath = sanitizeInternalRedirect(redirectMatch[1], '');
+        if (safePath) redirectPath = safePath;
         reply = reply.replace(redirectMatch[0], '').trim();
     }
 

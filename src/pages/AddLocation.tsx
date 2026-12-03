@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, Save, MapPin, Plus, Trash2, Phone, MessageCircle, User, Building, AlertTriangle, Sparkles, Loader2, Check, Mail, ExternalLink, ArrowRight, Eye, X, ShieldAlert, Globe, Facebook, Instagram, Truck, BedDouble, Home } from 'lucide-react';
-import { addLocation, getLocations, updateLocation } from '@/lib/data';
+import { addLocation, getLocation, getLocationPrivateContacts, getLocations, updateLocation } from '@/lib/data';
 import { Location, LocationContact } from '@/types';
 import { extractCoordsFromMapsUrl, resolveLocationCoordinates, isShortMapsUrl } from '@/lib/geo';
 import { findDuplicateLocation, DuplicateMatch, LocationCandidate } from '@/lib/duplicateDetection';
@@ -242,11 +242,23 @@ export default function AddLocation() {
     };
 
     useEffect(() => {
-        getLocations().then(locations => {
+        (async () => {
+            const locations = await getLocations();
             setAllLocations(locations);
             if (id) {
                 setIsEditMode(true);
-                const found = locations.find(l => l.id === id);
+                const [pubFound, priv] = await Promise.all([
+                    getLocation(id),
+                    getLocationPrivateContacts(id),
+                ]);
+                const found = pubFound
+                    ? {
+                          ...pubFound,
+                          contacts: priv?.contacts || [],
+                          email: priv?.email,
+                          emails: priv?.emails || [],
+                      }
+                    : null;
                 if (found) {
                     // Popola contatti
                     if (found.contacts && Array.isArray(found.contacts) && found.contacts.length > 0) {
@@ -359,7 +371,7 @@ export default function AddLocation() {
                     });
                 }
             }
-        }).catch(console.error);
+        })().catch(() => {});
     }, [id]);
 
     // Rilevamento duplicati in tempo reale (debounced a 350ms)
@@ -519,7 +531,7 @@ export default function AddLocation() {
                 province: formData.province,
                 region: formData.region,
             });
-            if (autoResolved) {
+            if (autoResolved && !autoResolved.isTownCenter) {
                 finalCoords = autoResolved.coords;
             }
         }
@@ -555,9 +567,9 @@ export default function AddLocation() {
             instagram: cleanInstagram || undefined,
             email: validEmails.length > 0 ? validEmails.join(', ') : formData.email,
             emails: validEmails,
-            beds: formData.beds ? parseInt(formData.beds) : 0,
-            accantonamentoCapacity: formData.accantonamentoCapacity ? parseInt(formData.accantonamentoCapacity) : undefined,
-            bathrooms: formData.bathrooms ? parseInt(formData.bathrooms) : 0,
+            beds: formData.beds.trim() !== '' ? parseInt(formData.beds, 10) : undefined,
+            accantonamentoCapacity: formData.accantonamentoCapacity.trim() !== '' ? parseInt(formData.accantonamentoCapacity, 10) : undefined,
+            bathrooms: formData.bathrooms.trim() !== '' ? parseInt(formData.bathrooms, 10) : undefined,
             hasTents: formData.hasTents,
             hasRefectory: formData.hasRefectory,
             hasRoverService: formData.hasRS,

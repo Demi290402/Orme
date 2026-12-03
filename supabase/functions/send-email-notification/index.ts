@@ -1,567 +1,368 @@
 // supabase/functions/send-email-notification/index.ts
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3'
+// M0 Hardened Email Notification Edge Function:
+// - Mandatory JWT verification (never trusts anon key or unauthenticated requests)
+// - Server-derived canonical group & active membership verification
+// - Recipients ALWAYS computed server-side (zero client-supplied recipientEmail/recipientEmails)
+// - Idempotency + per-actor rate limiting via notification_dispatch_log
+// - Strict HTML escaping + URL origin allowlist + BCC isolation
+// - Minimized PII in emails (especially lista_attesa) and zero PII in logs
+// - Supports EMAIL_TRANSPORT=mock for isolated tests without real mail delivery
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+
+const APP_ORIGIN = (Deno.env.get("APP_ORIGIN") || "https://orme.pages.dev").replace(/\/$/, "");
+const SUPPORT_EMAIL = Deno.env.get("SUPPORT_EMAIL") || "appormescout@gmail.com";
+const ALLOWED_ORIGINS = new Set(
+  (Deno.env.get("ALLOWED_ORIGINS") || `${APP_ORIGIN},http://127.0.0.1:4173,http://localhost:4173,http://127.0.0.1:5173,http://localhost:5173`)
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean)
+);
+
+const MAX_EMAILS_PER_ACTOR_PER_HOUR = 10;
+const ALLOWED_TYPES = new Set([
+  "verbale",
+  "richiesta_accesso",
+  "nuovo_capo",
+  "lista_attesa",
+  "aggiornamento_luoghi",
+  "segnalazione_problema",
+  "generic",
+]);
+
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("Origin") || "";
+  const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : APP_ORIGIN;
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+
+function escapeHtml(input: unknown): string {
+  return String(input ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function sanitizeActionUrl(rawUrl: unknown, fallbackPath = "/"): string {
+  if (typeof rawUrl === "string" && rawUrl.trim().length > 0) {
+    try {
+      const parsed = new URL(rawUrl.trim(), APP_ORIGIN);
+      const allowedApp = new URL(APP_ORIGIN);
+      if (parsed.protocol === "https:" && parsed.origin === allowedApp.origin) {
+        return parsed.toString();
+      }
+      if (rawUrl.trim().startsWith("/") && !rawUrl.trim().startsWith("//")) {
+        return `${APP_ORIGIN}${rawUrl.trim()}`;
+      }
+    } catch {
+      // fallback below
+    }
+  }
+  return `${APP_ORIGIN}${fallbackPath}`;
+}
+
+function jsonResponse(body: Record<string, unknown>, status: number, corsHeaders: Record<string, string>) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" },
+  });
 }
 
 serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
+  const corsHeaders = buildCorsHeaders(req);
+
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, corsHeaders);
   }
 
   try {
-    const BREVO_API_KEY = Deno.env.get('BREVO_API_KEY')
-    const SUPABASE_URL = Deno.env.get('SUPABASE_URL')
-    const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+    const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
+    const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const BREVO_API_KEY = Deno.env.get("BREVO_API_KEY");
+    const EMAIL_TRANSPORT = (Deno.env.get("EMAIL_TRANSPORT") || "brevo").toLowerCase();
+
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+      return jsonResponse({ error: "SERVICE_UNAVAILABLE" }, 503, corsHeaders);
+    }
+
+    // 1. Mandatory JWT Verification
+    const authHeader = req.headers.get("Authorization") || "";
+    if (!authHeader.startsWith("Bearer ")) {
+      return jsonResponse({ error: "UNAUTHORIZED" }, 401, corsHeaders);
+    }
+    const jwt = authHeader.slice(7).trim();
+    const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    const { data: authData, error: authErr } = await supabaseAdmin.auth.getUser(jwt);
+    if (authErr || !authData?.user?.id) {
+      return jsonResponse({ error: "UNAUTHORIZED" }, 401, corsHeaders);
+    }
+    const actorId = authData.user.id;
+
+    // 2. Load canonical actor profile server-side
+    const { data: actorProfile, error: actorErr } = await supabaseAdmin
+      .from("users")
+      .select("id, email, first_name, last_name, nickname, group_id, group_name, membership_status, group_role")
+      .eq("id", actorId)
+      .single();
+
+    if (actorErr || !actorProfile) {
+      return jsonResponse({ error: "FORBIDDEN" }, 403, corsHeaders);
+    }
+
+    // 3. Parse & validate payload (strictly bounded; recipientEmail/recipientEmails IGNORED!)
+    const rawText = await req.text();
+    if (rawText.length > 16384) {
+      return jsonResponse({ error: "PAYLOAD_TOO_LARGE" }, 413, corsHeaders);
+    }
+    const payload = JSON.parse(rawText || "{}");
+    const type = typeof payload.type === "string" && ALLOWED_TYPES.has(payload.type) ? payload.type : "generic";
+    const idempotencyKey = typeof payload.idempotencyKey === "string" && payload.idempotencyKey.trim().length >= 8
+      ? payload.idempotencyKey.trim().slice(0, 128)
+      : crypto.randomUUID();
+
+    // 4. Specific Authorization per Notification Type
+    const canonicalGroupId = actorProfile.group_id ? String(actorProfile.group_id).trim() : "";
+    const isActiveMember = actorProfile.membership_status === "attivo" && canonicalGroupId.length > 0;
+    const isPendingOwnGroup = actorProfile.membership_status === "in_attesa" && canonicalGroupId.length > 0;
+
+    if (type === "segnalazione_problema") {
+      // Any authenticated user can file a support report to server-configured SUPPORT_EMAIL
+    } else if (type === "richiesta_accesso" || type === "nuovo_capo") {
+      if (!isActiveMember && !isPendingOwnGroup) {
+        return jsonResponse({ error: "FORBIDDEN" }, 403, corsHeaders);
+      }
+    } else {
+      // All group operational notifications require active membership in canonical group
+      if (!isActiveMember) {
+        return jsonResponse({ error: "FORBIDDEN" }, 403, corsHeaders);
+      }
+    }
+
+    // 5. Rate Limit & Idempotency (fail-closed)
+    const oneHourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
+    const { count: recentCount, error: rlErr } = await supabaseAdmin
+      .from("notification_dispatch_log")
+      .select("id", { count: "exact", head: true })
+      .eq("actor_id", actorId)
+      .eq("channel", "email")
+      .gte("created_at", oneHourAgo);
+
+    if (rlErr) {
+      console.error("[send-email-notification] Rate-limit query failed");
+      return jsonResponse({ error: "SERVICE_UNAVAILABLE" }, 503, corsHeaders);
+    }
+    if ((recentCount || 0) >= MAX_EMAILS_PER_ACTOR_PER_HOUR) {
+      return jsonResponse({ error: "RATE_LIMITED" }, 429, corsHeaders);
+    }
+
+    const logKey = `email:${canonicalGroupId || "support"}:${idempotencyKey}`;
+    const { error: idempErr } = await supabaseAdmin
+      .from("notification_dispatch_log")
+      .insert({
+        idempotency_key: logKey,
+        group_id: canonicalGroupId || "support",
+        actor_id: actorId,
+        channel: "email",
+        notification_type: type,
+        recipient_count: 0,
+      });
+
+    if (idempErr) {
+      if (String(idempErr.code) === "23505") {
+        return jsonResponse({ sent: false, duplicate: true, recipientsCount: 0 }, 200, corsHeaders);
+      }
+      console.error("[send-email-notification] Dispatch log write failed");
+      return jsonResponse({ error: "SERVICE_UNAVAILABLE" }, 503, corsHeaders);
+    }
+
+    // 6. Server-Side Recipient Resolution (NEVER trust client-supplied addresses)
+    let recipients: string[] = [];
+    const prefCategory =
+      type === "verbale"
+        ? "verbali"
+        : type === "lista_attesa"
+        ? "lista_attesa"
+        : type === "aggiornamento_luoghi"
+        ? "aggiornamento_luoghi"
+        : type === "richiesta_accesso" || type === "nuovo_capo"
+        ? "richiesta_accesso"
+        : null;
+
+    if (type === "segnalazione_problema") {
+      recipients = [SUPPORT_EMAIL];
+    } else {
+      const { data: activeUsers, error: uErr } = await supabaseAdmin
+        .from("users")
+        .select("id, email, notification_preferences")
+        .eq("group_id", canonicalGroupId)
+        .eq("membership_status", "attivo");
+
+      if (uErr) {
+        return jsonResponse({ error: "SERVICE_UNAVAILABLE" }, 503, corsHeaders);
+      }
+
+      const { data: archivedMembers } = await supabaseAdmin
+        .from("membri")
+        .select("user_id")
+        .eq("group_id", canonicalGroupId)
+        .eq("attivo", false);
+
+      const archivedSet = new Set((archivedMembers || []).map((m: { user_id?: string }) => m.user_id).filter(Boolean));
+      const excludeSelf = Boolean(payload.excludeSelf);
+
+      const resolved = new Set<string>();
+      for (const u of activeUsers || []) {
+        if (excludeSelf && u.id === actorId) continue;
+        if (archivedSet.has(u.id)) continue;
+
+        const defaultPref = prefCategory === "verbali" || prefCategory === "richiesta_accesso" ? "entrambe" : "disattivo";
+        const pref = prefCategory
+          ? (u.notification_preferences?.[prefCategory] || defaultPref)
+          : "entrambe";
+
+        if (pref !== "email" && pref !== "entrambe") continue;
+
+        const em = String(u.email || "").trim().toLowerCase();
+        if (em && em.includes("@") && !em.endsWith(".example") && !em.includes("example.com")) {
+          resolved.add(em);
+        }
+      }
+      recipients = Array.from(resolved);
+    }
+
+    if (recipients.length === 0) {
+      return jsonResponse({ sent: false, recipientsCount: 0 }, 200, corsHeaders);
+    }
+
+    // 7. Build Minimized, Escaped Email Content (ZERO minor PII for lista_attesa!)
+    const safeGroupName = escapeHtml(actorProfile.group_name || "Comunità Capi");
+    let finalSubject = "[Orme] Notifica Comunità Capi";
+    let safeHeading = "Nuova notifica su Orme";
+    let safeBody = "È disponibile un nuovo aggiornamento nella tua Comunità Capi su Orme.";
+    let safeActionUrl = sanitizeActionUrl(payload.actionUrl, "/");
+    let safeActionLabel = "Apri Orme";
+
+    if (type === "lista_attesa") {
+      // Strict data minimization: NEVER include minor names, DOB, class, or parent phone in emails!
+      finalSubject = `[Orme] Aggiornamento Lista d'Attesa — ${actorProfile.group_name || "Gruppo"}`;
+      safeHeading = "Aggiornamento nella Lista d'Attesa";
+      safeBody = "È presente una nuova richiesta o modifica nella Lista d'Attesa del gruppo. Per tutelare la privacy dei minori, i dettagli sono consultabili esclusivamente all'interno dell'area riservata di Orme.";
+      safeActionUrl = `${APP_ORIGIN}/lista-attesa`;
+      safeActionLabel = "Apri Lista d'Attesa";
+    } else if (type === "richiesta_accesso") {
+      finalSubject = `[Orme] Nuova richiesta di accesso CoCa — ${actorProfile.group_name || "Gruppo"}`;
+      safeHeading = "Nuova richiesta di accesso alla Comunità Capi";
+      safeBody = "Un nuovo capo ha richiesto l'accesso alla Comunità Capi. Accedi alla sezione Sicurezza & Accessi su Orme per esaminare e votare la richiesta.";
+      safeActionUrl = `${APP_ORIGIN}/verbali/membri?tab=sicurezza`;
+      safeActionLabel = "Esamina Richiesta";
+    } else if (type === "nuovo_capo") {
+      finalSubject = `[Orme] Nuovo ingresso in Comunità Capi — ${actorProfile.group_name || "Gruppo"}`;
+      safeHeading = "Nuovo ingresso in Comunità Capi";
+      safeBody = "Un nuovo capo è stato abilitato nella Comunità Capi. Consulta la sezione Membri CoCa su Orme per i dettagli.";
+      safeActionUrl = `${APP_ORIGIN}/verbali/membri`;
+      safeActionLabel = "Vai a Membri CoCa";
+    } else if (type === "verbale") {
+      const cleanTitle = String(payload.subject || payload.title || "Nuovo Verbale CoCa").slice(0, 120);
+      finalSubject = `[Orme] ${cleanTitle}`;
+      safeHeading = escapeHtml(cleanTitle);
+      safeBody = "È stato pubblicato o aggiornato un verbale di Comunità Capi. Accedi a Orme per leggere l'ordine del giorno e le decisioni.";
+      safeActionUrl = sanitizeActionUrl(payload.actionUrl, "/verbali");
+      safeActionLabel = "Leggi il Verbale su Orme";
+    } else if (type === "aggiornamento_luoghi") {
+      const cleanTitle = String(payload.title || "Aggiornamento catalogo luoghi").slice(0, 120);
+      finalSubject = `[Orme] ${cleanTitle}`;
+      safeHeading = escapeHtml(cleanTitle);
+      safeBody = escapeHtml(String(payload.body || "Una scheda luogo è stata aggiornata su Orme.").slice(0, 300));
+      safeActionUrl = sanitizeActionUrl(payload.actionUrl, "/");
+      safeActionLabel = "Apri Scheda Luogo";
+    } else if (type === "segnalazione_problema") {
+      const cat = String(payload.issueCategory || "Generale").slice(0, 50);
+      const title = String(payload.title || "Segnalazione utente").slice(0, 120);
+      finalSubject = `[Orme Segnalazione] ${cat}: ${title}`;
+      safeHeading = escapeHtml(title);
+      safeBody = `Categoria: ${escapeHtml(cat)}<br/>Gruppo: ${safeGroupName}<br/><br/>${escapeHtml(String(payload.body || "").slice(0, 1500))}`;
+      safeActionUrl = APP_ORIGIN;
+      safeActionLabel = "Apri Orme";
+    }
+
+    const htmlContent = `<!DOCTYPE html>
+<html lang="it">
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#f4f7f5; padding:24px; color:#1f2937;">
+  <div style="max-width:560px; margin:0 auto; background:#ffffff; border-radius:16px; padding:28px; border:1px solid #e5e7eb;">
+    <p style="font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#2f855a; margin:0 0 8px;">ORME · ${safeGroupName}</p>
+    <h1 style="font-size:20px; margin:0 0 14px; color:#111827;">${safeHeading}</h1>
+    <p style="font-size:14px; line-height:1.6; color:#374151; margin:0 0 24px;">${safeBody}</p>
+    <a href="${escapeHtml(safeActionUrl)}" style="display:inline-block; background:#2f855a; color:#ffffff; text-decoration:none; font-weight:700; font-size:14px; padding:12px 20px; border-radius:10px;">${escapeHtml(safeActionLabel)}</a>
+    <p style="font-size:11px; color:#9ca3af; margin:24px 0 0;">Messaggio automatico generato da Orme. Puoi gestire le tue preferenze nelle Impostazioni.</p>
+  </div>
+</body>
+</html>`;
+
+    const senderEmail = Deno.env.get("BREVO_SENDER_EMAIL") || SUPPORT_EMAIL;
+    const senderName = Deno.env.get("BREVO_SENDER_NAME") || "Orme — Comunità Capi";
+
+    // Update recipient_count in log (zero PII logged!)
+    await supabaseAdmin
+      .from("notification_dispatch_log")
+      .update({ recipient_count: recipients.length })
+      .eq("idempotency_key", logKey);
+
+    console.log(`[send-email-notification] dispatch type=${type} group=${canonicalGroupId || "support"} recipients=${recipients.length} transport=${EMAIL_TRANSPORT}`);
+
+    if (EMAIL_TRANSPORT === "mock") {
+      return jsonResponse({ sent: true, mock: true, recipientsCount: recipients.length }, 200, corsHeaders);
+    }
 
     if (!BREVO_API_KEY) {
-      throw new Error('BREVO_API_KEY non configurata nei segreti di Supabase.')
+      return jsonResponse({ error: "MAILER_NOT_CONFIGURED" }, 503, corsHeaders);
     }
 
-    const payload = await req.json()
-    const { 
-      groupId, 
-      groupName = '', 
-      excludeUserId, 
-      type = 'generic',
-      recipientEmail = '',
-      recipientEmails = [],
-      subject: customSubject, 
-      title: customTitle,
-      body = '', 
-      candidateName = '', 
-      candidateNickname = '', 
-      actionUrl, 
-      actionLabel,
-      reporterName = '',
-      reporterEmail = '',
-      reporterGroup = '',
-      reporterRole = '',
-      issueCategory = '',
-      diagnosticInfo = null
-    } = payload
-
-    console.log(`[send-email-notification] Tipo: ${type}, Destinatario: ${recipientEmail || (Array.isArray(recipientEmails) && recipientEmails.length > 0 ? `${recipientEmails.length} destinatari mirati` : 'CoCa')}, Gruppo: ${groupId} (${groupName})`)
-
-    let validEmails: string[] = []
-
-    if (type === 'segnalazione_problema' || recipientEmail) {
-      // Destinazione diretta: segnalazioni al supporto Orme o a email specifica
-      validEmails = [recipientEmail || 'appormescout@gmail.com']
-    } else if (Array.isArray(recipientEmails) && recipientEmails.length > 0) {
-      // Destinatari specificati direttamente dal client
-      const rawEmails = [...new Set(recipientEmails
-        .map((e: string) => (e || '').trim().toLowerCase())
-        .filter((e: string) => e && e.includes('@') && !e.includes('example.com')))]
-
-      // Verifica di sicurezza server-side: esclude utenti usciti o in attesa per quel gruppo
-      if (rawEmails.length > 0 && (groupId || groupName)) {
-        try {
-          const supabaseAdmin = createClient(
-            SUPABASE_URL ?? '',
-            SUPABASE_SERVICE_ROLE_KEY ?? ''
-          )
-          const { data: matchedUsers } = await supabaseAdmin
-            .from('users')
-            .select('email, membership_status')
-            .in('email', rawEmails)
-
-          if (matchedUsers && matchedUsers.length > 0) {
-            const inactiveSet = new Set(
-              matchedUsers
-                .filter((u: any) => u.membership_status && u.membership_status !== 'attivo')
-                .map((u: any) => (u.email || '').trim().toLowerCase())
-            )
-            validEmails = rawEmails.filter(e => !inactiveSet.has(e))
-          } else {
-            validEmails = rawEmails
+    // Isolate recipient addresses using BCC so members never see each other's emails in To:
+    const brevoPayload =
+      recipients.length === 1
+        ? {
+            sender: { name: senderName, email: senderEmail },
+            to: [{ email: recipients[0] }],
+            subject: finalSubject,
+            htmlContent,
           }
-        } catch (_err) {
-          validEmails = rawEmails
-        }
-      } else {
-        validEmails = rawEmails
-      }
-      console.log(`[send-email-notification] Destinatari attivi confermati: ${validEmails.length}`)
-    } else {
-      if (!groupId && !groupName) {
-        throw new Error('Campo obbligatorio mancante (groupId o groupName)')
-      }
+        : {
+            sender: { name: senderName, email: senderEmail },
+            to: [{ email: senderEmail }],
+            bcc: recipients.map((email) => ({ email })),
+            subject: finalSubject,
+            htmlContent,
+          };
 
-      const supabaseAdmin = createClient(
-        SUPABASE_URL ?? '',
-        SUPABASE_SERVICE_ROLE_KEY ?? ''
-      )
-
-      // Cerca tutti i capi ATTIVI censiti nella Comunità Capi
-      let query = supabaseAdmin
-        .from('users')
-        .select('email, id, first_name, last_name, membership_status')
-        .eq('membership_status', 'attivo')
-
-      if (groupId && groupName) {
-        query = query.or(`group_id.eq.${groupId},group_name.eq.${groupName}`)
-      } else if (groupId) {
-        query = query.eq('group_id', String(groupId))
-      } else if (groupName) {
-        query = query.eq('group_name', String(groupName))
-      }
-
-      if (excludeUserId) {
-        query = query.neq('id', excludeUserId)
-      }
-
-      const { data: users, error: usersErr } = await query
-      if (usersErr) throw new Error(`DB Error: ${usersErr.message}`)
-      
-      // Filtra email uniche e valide
-      validEmails = [...new Set(users
-        ?.map((u: any) => (u.email || '').trim().toLowerCase())
-        .filter((e: string) => e && e.includes('@') && !e.includes('example.com')))]
-
-      console.log(`[send-email-notification] Destinatari attivi trovati: ${validEmails.length}`)
-
-      if (validEmails.length === 0) {
-        return new Response(JSON.stringify({ 
-          message: "Nessun capo attivo con email valida trovato per questo gruppo.",
-          recipientsCount: 0 
-        }), {
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          status: 200,
-        })
-      }
-    }
-
-    const senderEmail = Deno.env.get('BREVO_SENDER_EMAIL') || 'appormescout@gmail.com'
-    const senderName = type === 'segnalazione_problema' 
-      ? 'Orme — Segnalazione Problema' 
-      : (Deno.env.get('BREVO_SENDER_NAME') || 'Orme — Comunità Capi')
-
-    // Definizione Oggetto, Titoli e Link in base al Tipo
-    let finalSubject = customSubject || '[Orme] Notifica'
-    let badgeText = 'NOTIFICA COMUNITÀ CAPI'
-    let badgeColor = '#2F855A'
-    let badgeBg = '#f0fff4'
-    let mainHeading = customTitle || 'Nuova notifica per la tua Comunità Capi'
-    let finalActionUrl = actionUrl || 'https://orme.pages.dev'
-    let finalActionLabel = actionLabel || 'Accedi a Orme'
-    let contentHtmlBlock = ''
-    let textContent = ''
-
-    const formattedCandidate = candidateNickname 
-      ? `${candidateName} (${candidateNickname})` 
-      : candidateName
-
-    if (type === 'segnalazione_problema') {
-      finalSubject = customSubject || `[Orme Segnalazione] ${issueCategory || 'Problema'}: ${customTitle || 'Nuova richiesta supporto'}`
-      badgeText = '🚨 SEGNALAZIONE PROBLEMA & FEEDBACK'
-      badgeColor = '#C53030'
-      badgeBg = '#FFF5F5'
-      mainHeading = customTitle || `Segnalazione: ${issueCategory || 'Problema riscontrato'}`
-      finalActionUrl = reporterEmail ? `mailto:${reporterEmail}?subject=${encodeURIComponent(`Re: [Orme] ${finalSubject}`)}` : 'https://orme.pages.dev'
-      finalActionLabel = reporterEmail ? `Rispondi a ${reporterName || reporterEmail}` : 'Accedi a Orme'
-
-      const diag = diagnosticInfo || {}
-
-      contentHtmlBlock = `
-        <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 20px 0; text-align: left;">
-            <table style="width: 100%; border-collapse: collapse; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                <tr>
-                    <td style="padding: 6px 0; font-size: 13px; color: #718096; width: 140px;">Segnalatore:</td>
-                    <td style="padding: 6px 0; font-size: 15px; font-weight: bold; color: #1a202c;">${reporterName || 'Utente Orme'}</td>
-                </tr>
-                <tr>
-                    <td style="padding: 6px 0; font-size: 13px; color: #718096;">Email di contatto:</td>
-                    <td style="padding: 6px 0; font-size: 14px; font-weight: bold; color: #2F855A;">${reporterEmail || 'Non specificata'}</td>
-                </tr>
-                ${reporterGroup ? `
-                <tr>
-                    <td style="padding: 6px 0; font-size: 13px; color: #718096;">Gruppo Scout:</td>
-                    <td style="padding: 6px 0; font-size: 14px; color: #1a202c;">${reporterGroup}${reporterRole ? ` (${reporterRole})` : ''}</td>
-                </tr>` : ''}
-                <tr>
-                    <td style="padding: 6px 0; font-size: 13px; color: #718096;">Categoria:</td>
-                    <td style="padding: 6px 0; font-size: 14px; font-weight: bold; color: #C53030;">${issueCategory || 'Generale'}</td>
-                </tr>
-            </table>
-        </div>
-
-        <div style="text-align: left; margin: 20px 0;">
-            <p style="font-size: 13px; font-weight: bold; color: #4a5568; margin-bottom: 8px;">Descrizione del problema / richiesta:</p>
-            <div style="background-color: #fffaf0; border-left: 4px solid #dd6b20; border-radius: 8px; padding: 16px; font-size: 14px; line-height: 1.6; color: #2d3748; white-space: pre-wrap;">
-                ${body}
-            </div>
-        </div>
-
-        ${diag && (diag.browser || diag.os || diag.currentUrl || diag.screenSize) ? `
-        <div style="background-color: #f7fafc; border: 1px dashed #cbd5e0; border-radius: 10px; padding: 14px 18px; margin: 20px 0; text-align: left; font-size: 12px; color: #718096;">
-            <p style="font-size: 12px; font-weight: bold; color: #4a5568; margin: 0 0 6px 0;">💻 Informazioni Tecniche & Dispositivo:</p>
-            <table style="width: 100%; border-collapse: collapse;">
-                ${diag.os ? `<tr><td style="padding: 3px 0; width: 120px;">Sistema Operativo:</td><td style="font-weight: 600; color: #2d3748;">${diag.os}</td></tr>` : ''}
-                ${diag.browser ? `<tr><td style="padding: 3px 0;">Browser:</td><td style="font-weight: 600; color: #2d3748;">${diag.browser}</td></tr>` : ''}
-                ${diag.screenSize ? `<tr><td style="padding: 3px 0;">Risoluzione Schermo:</td><td style="color: #2d3748;">${diag.screenSize}</td></tr>` : ''}
-                ${diag.currentUrl ? `<tr><td style="padding: 3px 0;">Pagina / URL:</td><td style="font-family: monospace; color: #2b6cb0;">${diag.currentUrl}</td></tr>` : ''}
-            </table>
-        </div>` : ''}
-      `
-
-      textContent = `
-🚨 ORME — SEGNALAZIONE PROBLEMA
---------------------------------------------------
-Nuova segnalazione inviata da un utente dell'app Orme.
-
-DATI SEGNALATORE:
-- Nome: ${reporterName || 'Utente Orme'}
-- Email: ${reporterEmail || 'Non specificata'}
-${reporterGroup ? `- Gruppo: ${reporterGroup} ${reporterRole ? `(${reporterRole})` : ''}\n` : ''}- Categoria: ${issueCategory || 'Generale'}
-
-DESCRIZIONE DEL PROBLEMA:
-${body}
-
-${diag && (diag.browser || diag.os || diag.currentUrl || diag.screenSize) ? `
-DATI TECNICI:
-- OS: ${diag.os || '-'}
-- Browser: ${diag.browser || '-'}
-- Schermo: ${diag.screenSize || '-'}
-- Pagina: ${diag.currentUrl || '-'}
-` : ''}
---------------------------------------------------
-Puoi rispondere direttamente a questa email per contattare ${reporterName || 'l\'utente'} all'indirizzo ${reporterEmail}.
-      `.trim()
-
-    } else if (type === 'richiesta_accesso') {
-      finalSubject = customSubject || `[Orme] Richiesta di accesso: ${formattedCandidate} desidera entrare nel gruppo ${groupName || ''}`.trim()
-      badgeText = '🔔 RICHIESTA DI ACCESSO IN CO.CA.'
-      badgeColor = '#B7791F'
-      badgeBg = '#FEFCBF'
-      mainHeading = 'Nuova richiesta di ingresso in Comunità Capi'
-      finalActionUrl = actionUrl || 'https://orme.pages.dev/verbali/membri?tab=sicurezza'
-      finalActionLabel = actionLabel || 'Esamina e Vota la Richiesta'
-
-      contentHtmlBlock = `
-        <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 20px 0; text-align: left;">
-            <table style="width: 100%; border-collapse: collapse; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                <tr>
-                    <td style="padding: 6px 0; font-size: 13px; color: #718096; width: 140px;">Candidato:</td>
-                    <td style="padding: 6px 0; font-size: 15px; font-weight: bold; color: #1a202c;">${candidateName || 'Nuovo Capo'}</td>
-                </tr>
-                ${candidateNickname ? `
-                <tr>
-                    <td style="padding: 6px 0; font-size: 13px; color: #718096;">Soprannome (Totem):</td>
-                    <td style="padding: 6px 0; font-size: 14px; font-weight: bold; color: #2F855A;">${candidateNickname}</td>
-                </tr>` : ''}
-                <tr>
-                    <td style="padding: 6px 0; font-size: 13px; color: #718096;">Gruppo Richiesto:</td>
-                    <td style="padding: 6px 0; font-size: 14px; font-weight: bold; color: #1a202c;">${groupName || 'La tua Comunità Capi'}</td>
-                </tr>
-                <tr>
-                    <td style="padding: 6px 0; font-size: 13px; color: #718096;">Stato Accesso:</td>
-                    <td style="padding: 6px 0; font-size: 13px; font-weight: bold; color: #d69e2e;">In attesa di approvazione (servono 2 voti)</td>
-                </tr>
-            </table>
-        </div>
-        <p style="font-size: 14px; line-height: 1.6; color: #4a5568; margin: 15px 0;">
-            ${body || `Il capo <strong>${formattedCandidate}</strong> sta chiedendo di accedere alla Comunità Capi su Orme senza codice di invito.`}
-        </p>
-        <div style="background-color: #ebf8ff; border-left: 4px solid #3182ce; padding: 12px 16px; border-radius: 6px; margin: 20px 0; text-align: left;">
-            <p style="font-size: 12px; line-height: 1.5; color: #2b6cb0; margin: 0;">
-                🛡️ <strong>Sicurezza & Privacy</strong>: I dati dei ragazzi, i verbali e la cassa sono protetti. L'utente rimarrà bloccato e non potrà vedere alcun dato del gruppo finché due capi censiti non confermano la sua identità.
-            </p>
-        </div>
-      `
-
-      textContent = `
-⚜️ ORME — NOTIFICA COMUNITÀ CAPI
-Nuova Richiesta di Accesso in Comunità Capi
---------------------------------------------------
-
-Ciao,
-ti informiamo che ${formattedCandidate} sta chiedendo di entrare a far parte della Comunità Capi del gruppo ${groupName || ''} su Orme.
-
-DETTAGLI CANDIDATO:
-- Nome e Cognome: ${candidateName || 'Nuovo Capo'}
-${candidateNickname ? `- Soprannome: ${candidateNickname}\n` : ''}- Gruppo: ${groupName || ''}
-- Stato: In attesa di approvazione (servono 2 conferme)
-
-Per garantire la massima sicurezza e la privacy dei verbali e dei dati dei ragazzi, l'accesso a Orme per il tuo gruppo richiede l'approvazione di almeno due capi censiti.
-
-Per esaminare il profilo del capo e confermare il suo ingresso, apri questo link su Orme:
-${finalActionUrl}
-
---------------------------------------------------
-Ricevi questa email in quanto capo attivo del gruppo ${groupName || ''} su Orme.
-Supporto: ${senderEmail}
-      `.trim()
-
-    } else if (type === 'verbale') {
-      finalSubject = customSubject || `[Orme] Nuovo Verbale di Comunità Capi — ${groupName || ''}`.trim()
-      badgeText = '📋 VERBALE DI COMUNITÀ CAPI'
-      badgeColor = '#2b6cb0'
-      badgeBg = '#ebf8ff'
-      mainHeading = customTitle || 'Nuovo Verbale Registrato'
-      finalActionUrl = actionUrl || 'https://orme.pages.dev/verbali'
-      finalActionLabel = actionLabel || 'Leggi il Verbale su Orme'
-
-      contentHtmlBlock = `
-        <div style="margin: 20px 0; padding: 20px; background-color: #f8fafc; border-radius: 12px; border: 1px solid #edf2f7; text-align: left;">
-            <p style="font-size: 15px; line-height: 1.6; color: #2d3748; margin: 0;">
-                ${body}
-            </p>
-        </div>
-      `
-
-      textContent = `
-⚜️ ORME — COMUNITÀ CAPI
-Nuovo Verbale Registrato
---------------------------------------------------
-
-${body}
-
-Visualizza il verbale su Orme:
-${finalActionUrl}
-
---------------------------------------------------
-Ricevi questa email in quanto capo attivo della Comunità Capi ${groupName || ''} su Orme.
-Supporto: ${senderEmail}
-      `.trim()
-
-    } else if (type === 'lista_attesa') {
-      finalSubject = customSubject || `[Orme] Lista d'Attesa: Aggiornamento — ${groupName || ''}`.trim()
-      badgeText = '📋 LISTA D\'ATTESA'
-      badgeColor = '#D97706'
-      badgeBg = '#FEF3C7'
-      mainHeading = customTitle || 'Nuovo Iscritto / Aggiornamento Lista d\'Attesa'
-      finalActionUrl = actionUrl || 'https://orme.pages.dev/lista-attesa'
-      finalActionLabel = actionLabel || 'Visualizza Lista d\'Attesa'
-
-      contentHtmlBlock = `
-        <div style="margin: 20px 0; padding: 20px; background-color: #fffbeb; border-radius: 12px; border: 1px solid #fde68a; text-align: left;">
-            <p style="font-size: 15px; line-height: 1.6; color: #92400e; margin: 0; font-weight: 500;">
-                ${body}
-            </p>
-        </div>
-      `
-
-      textContent = `
-⚜️ ORME — COMUNITÀ CAPI
-Lista d'Attesa
---------------------------------------------------
-
-${body}
-
-Visualizza la lista d'attesa su Orme:
-${finalActionUrl}
-
---------------------------------------------------
-Ricevi questa email in quanto capo attivo con notifiche attive per la lista d'attesa del gruppo ${groupName || ''}.
-Supporto: ${senderEmail}
-      `.trim()
-
-    } else if (type === 'aggiornamento_luoghi') {
-      finalSubject = customSubject || `[Orme] Luoghi & Basi Scout: Aggiornamento — ${groupName || ''}`.trim()
-      badgeText = '🏕️ LUOGHI & BASI SCOUT'
-      badgeColor = '#059669'
-      badgeBg = '#D1FAE5'
-      mainHeading = customTitle || 'Aggiornamento Luogo Scout'
-      finalActionUrl = actionUrl || 'https://orme.pages.dev/'
-      finalActionLabel = actionLabel || 'Visualizza Scheda Luogo'
-
-      contentHtmlBlock = `
-        <div style="margin: 20px 0; padding: 20px; background-color: #ecfdf5; border-radius: 12px; border: 1px solid #a7f3d0; text-align: left;">
-            <p style="font-size: 15px; line-height: 1.6; color: #065f46; margin: 0; font-weight: 500;">
-                ${body}
-            </p>
-        </div>
-      `
-
-      textContent = `
-⚜️ ORME — LUOGHI & BASI SCOUT
-Aggiornamento Luoghi
---------------------------------------------------
-
-${body}
-
-Accedi alla scheda su Orme:
-${finalActionUrl}
-
---------------------------------------------------
-Ricevi questa email in quanto capo attivo con notifiche attive per i luoghi del gruppo ${groupName || ''}.
-Supporto: ${senderEmail}
-      `.trim()
-
-    } else {
-      // Notifica Generica
-      contentHtmlBlock = `
-        <div style="margin: 20px 0; padding: 20px; background-color: #f8fafc; border-radius: 12px; border: 1px solid #edf2f7; text-align: left;">
-            <p style="font-size: 15px; line-height: 1.6; color: #2d3748; margin: 0;">
-                ${body}
-            </p>
-        </div>
-      `
-      textContent = `
-⚜️ ORME — COMUNITÀ CAPI
---------------------------------------------------
-${mainHeading}
-
-${body}
-
-Accedi a Orme:
-${finalActionUrl}
-
---------------------------------------------------
-Ricevi questa email in quanto capo della Comunità Capi su Orme.
-Supporto: ${senderEmail}
-      `.trim()
-    }
-
-    const htmlContent = `
-<!DOCTYPE html>
-<html lang="it">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${finalSubject}</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #f4f6f8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
-  <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f4f6f8; padding: 30px 15px;">
-    <tr>
-      <td align="center">
-        <!-- Contenitore Principale -->
-        <table width="100%" border="0" cellpadding="0" cellspacing="0" style="max-width: 580px; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06); border: 1px solid #e2e8f0;">
-          <!-- Top Stripe Verde Bosco Scout -->
-          <tr>
-            <td style="background-color: #2F855A; height: 6px; font-size: 0; line-height: 0;">&nbsp;</td>
-          </tr>
-          
-          <!-- Header Brand -->
-          <tr>
-            <td style="padding: 30px 30px 20px 30px; text-align: center; border-bottom: 1px solid #f0f4f8;">
-              <span style="font-size: 28px; line-height: 1;">⚜️</span>
-              <h2 style="margin: 8px 0 2px 0; color: #2F855A; font-size: 20px; font-weight: 800; letter-spacing: -0.3px;">ORME</h2>
-              <p style="margin: 0; font-size: 11px; text-transform: uppercase; font-weight: bold; color: #718096; letter-spacing: 1px;">Piattaforma Comunità Capi</p>
-            </td>
-          </tr>
-
-          <!-- Corpo Messaggio -->
-          <tr>
-            <td style="padding: 30px; text-align: center;">
-              <!-- Badge Categoria -->
-              <div style="display: inline-block; padding: 5px 14px; background-color: ${badgeBg}; color: ${badgeColor}; border-radius: 20px; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; margin-bottom: 15px;">
-                ${badgeText}
-              </div>
-
-              <!-- Titolo Principale -->
-              <h1 style="color: #1a202c; font-size: 22px; font-weight: 800; line-height: 1.3; margin: 0 0 10px 0;">
-                ${mainHeading}
-              </h1>
-
-              ${groupName ? `
-              <p style="color: #718096; font-size: 14px; font-weight: 600; margin: 0 0 20px 0;">
-                Gruppo Scout: <span style="color: #2F855A;">${groupName}</span>
-              </p>
-              ` : ''}
-
-              <!-- Contenuto dinamico -->
-              ${contentHtmlBlock}
-
-              <!-- Pulsante di Chiamata all'Azione (CTA) Bulletproof -->
-              <table border="0" cellpadding="0" cellspacing="0" style="margin: 30px auto 10px auto;">
-                <tr>
-                  <td align="center" style="border-radius: 12px; background-color: #2F855A;">
-                    <a href="${finalActionUrl}" target="_blank" style="font-size: 15px; font-family: Helvetica, Arial, sans-serif; color: #ffffff; font-weight: bold; text-decoration: none; border-radius: 12px; padding: 14px 28px; border: 1px solid #2F855A; display: inline-block; box-shadow: 0 3px 6px rgba(47, 133, 90, 0.25);">
-                      ${finalActionLabel} &rarr;
-                    </a>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- Link alternativo anti-blocco -->
-              <p style="font-size: 11px; color: #a0aec0; margin-top: 20px; word-break: break-all;">
-                Se il pulsante non funziona, apri: <a href="${finalActionUrl}" style="color: #2F855A; text-decoration: underline;">${finalActionUrl}</a>
-              </p>
-            </td>
-          </tr>
-
-          <!-- Footer di Conformità e Anti-Spam -->
-          <tr>
-            <td style="background-color: #f8fafc; padding: 24px 30px; text-align: center; border-top: 1px solid #edf2f7;">
-              <p style="font-size: 11px; color: #718096; line-height: 1.5; margin: 0;">
-                ${type === 'segnalazione_problema' 
-                  ? 'Questa è una segnalazione di supporto inviata tramite l\'app <strong>Orme</strong>.' 
-                  : `Ricevi questa email automatica in quanto capo attivo e censito nella Comunità Capi${groupName ? ` del <strong>${groupName}</strong>` : ''} su <strong>Orme</strong>.`}
-              </p>
-              <p style="font-size: 11px; color: #a0aec0; margin: 8px 0 0 0;">
-                ${type === 'segnalazione_problema' && reporterEmail
-                  ? `Puoi rispondere direttamente a questa email per contattare ${reporterName || 'l\'utente'} (${reporterEmail})`
-                  : `Hai bisogno di aiuto o vuoi segnalare un errore? Rispondi a questa email o scrivi a <a href="mailto:${senderEmail}" style="color: #2F855A; text-decoration: none;">${senderEmail}</a>`}
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>
-    `.trim()
-
-    // Invio tramite Brevo SMTP API v3 con supporto MIME completo (HTML + Text)
-    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
+    const brevoRes = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
       headers: {
-        'accept': 'application/json',
-        'content-type': 'application/json',
-        'api-key': BREVO_API_KEY
+        "accept": "application/json",
+        "api-key": BREVO_API_KEY,
+        "content-type": "application/json",
       },
-      body: JSON.stringify({
-        sender: {
-          name: senderName,
-          email: senderEmail
-        },
-        to: validEmails.map(email => ({ email })),
-        replyTo: reporterEmail ? {
-          email: reporterEmail,
-          name: reporterName || 'Utente Orme'
-        } : {
-          email: senderEmail,
-          name: 'Supporto Orme'
-        },
-        subject: finalSubject,
-        htmlContent: htmlContent,
-        textContent: textContent,
-        headers: {
-          'X-Mailer': 'Orme Platform Scout',
-          'X-Auto-Response-Suppress': 'OOF, AutoReply',
-          'Precedence': 'bulk'
-        }
-      })
-    })
+      body: JSON.stringify(brevoPayload),
+    });
 
-    const resData = await response.json()
-
-    if (!response.ok) {
-      console.error('[send-email-notification] Errore Brevo API:', resData)
-      throw new Error(`Errore invio email (Brevo): ${resData.message || JSON.stringify(resData)}`)
+    if (!brevoRes.ok) {
+      console.error(`[send-email-notification] Upstream mailer error status=${brevoRes.status}`);
+      return jsonResponse({ error: "MAIL_DELIVERY_FAILED" }, 502, corsHeaders);
     }
 
-    console.log(`[send-email-notification] Email inviata con successo a ${validEmails.length} destinatari. MessageId: ${resData.messageId || 'OK'}`)
-
-    return new Response(JSON.stringify({
-      success: true,
-      recipientsCount: validEmails.length,
-      resData
-    }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      status: 200,
-    })
-  } catch (error: any) {
-    console.error('[send-email-notification] Errore critico:', error.message)
-    return new Response(JSON.stringify({ error: error.message }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      status: 400,
-    })
+    return jsonResponse({ sent: true, recipientsCount: recipients.length }, 200, corsHeaders);
+  } catch {
+    console.error("[send-email-notification] Unhandled exception");
+    return jsonResponse({ error: "INTERNAL_ERROR" }, 500, corsHeaders);
   }
-})
+});
