@@ -1,5 +1,6 @@
 import { Location } from '@/types';
 import { extractCoordsFromMapsUrl } from './geo';
+import { canonicalizeProvince, canonicalizeRegion } from './locationSearch';
 
 export interface LocationCandidate {
     id?: string; // Se in modifica, ID da escludere
@@ -246,7 +247,6 @@ export function findDuplicateLocation(
 
     const candNameNorm = normalizeText(candidate.name);
     const candCommuneNorm = normalizeText(candidate.commune);
-    const candProvinceNorm = normalizeText(candidate.province);
     const candAddressNorm = normalizeText(candidate.address);
     const candTokens = extractDistinctiveTokens(candidate.name);
 
@@ -291,9 +291,19 @@ export function findDuplicateLocation(
             )
         );
 
-        // 2. COMUNE
+        // 2. COMUNE (disambiguato con provincia/regione per evitare falsi duplicati in caso di omonimia territoriale)
         const locCommuneNorm = normalizeText(loc.commune);
+        const locProvinceNorm = normalizeText(canonicalizeProvince(loc.province));
+        const candCanonProvNorm = normalizeText(canonicalizeProvince(candidate.province));
+        const locRegionNorm = normalizeText(canonicalizeRegion(loc.region));
+        const candRegionNorm = normalizeText(canonicalizeRegion(candidate.region));
+
+        const provinceConflict = Boolean(candCanonProvNorm && locProvinceNorm && candCanonProvNorm !== locProvinceNorm);
+        const regionConflict = Boolean(candRegionNorm && locRegionNorm && candRegionNorm !== locRegionNorm);
+
         const matchCommune = Boolean(
+            !provinceConflict &&
+            !regionConflict &&
             candCommuneNorm && locCommuneNorm && (
                 candCommuneNorm === locCommuneNorm ||
                 candCommuneNorm.includes(locCommuneNorm) ||
@@ -505,7 +515,7 @@ export function findDuplicateLocation(
                     message: `Stesso indirizzo civico a ${loc.commune} ("${loc.address}")`,
                     severity: 'medium'
                 });
-            } else if (candTokens.length > 0 && commonTokens.length > 0 && (candCommuneNorm === locCommuneNorm || candProvinceNorm === normalizeText(loc.province))) {
+            } else if (!provinceConflict && !regionConflict && candTokens.length > 0 && commonTokens.length > 0 && (matchCommune || (candCanonProvNorm && candCanonProvNorm === locProvinceNorm))) {
                 confidence = 'medium';
                 score = 50;
                 blocking = false;

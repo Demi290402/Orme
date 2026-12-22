@@ -6,15 +6,15 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-scout-green: #4CAF50;
-  /* Verde Natura */
-  --color-scout-green-light: #81C784;
-  --color-scout-green-dark: #388E3C;
+  --color-scout-green: #2E7D32;
+  /* Verde Natura Accessibile WCAG AA (5.13:1 con testo bianco) */
+  --color-scout-green-light: #4CAF50;
+  --color-scout-green-dark: #1B5E20;
   --color-scout-white: #FFFFFF;
   /* Bianco Purezza */
-  --color-scout-blue: #87CEEB;
-  /* Azzurro Cielo */
-  --color-scout-blue-dark: #0288D1;
+  --color-scout-blue: #0369A1;
+  /* Blu Cielo Accessibile WCAG AA (5.9:1 su bianco / con testo bianco) */
+  --color-scout-blue-dark: #075985;
   --color-scout-brown: #8B4513;
   /* Mantengo marrone per dettagli */
   --color-scout-beige-light: #F5F5F5;
@@ -43,15 +43,39 @@
 }
 
 @layer base {
+  html {
+    scroll-padding-top: 6rem;
+    scroll-padding-bottom: 6.5rem;
+  }
+
+  @media (min-width: 768px) {
+    html {
+      scroll-padding-top: 6.5rem;
+      scroll-padding-bottom: 2.5rem;
+    }
+  }
+
   body {
     @apply bg-scout-beige-light text-gray-900 transition-colors duration-200;
   }
   
   html.dark body {
     @apply bg-gray-900 text-gray-100;
-    --color-scout-green: #388E3C;
-    --color-scout-green-light: #4CAF50;
-    --color-scout-green-dark: #2E7D32;
+    --color-scout-green: #2E7D32;
+    --color-scout-green-light: #66BB6A;
+    --color-scout-green-dark: #1B5E20;
+    --color-scout-blue: #38BDF8;
+    --color-scout-blue-dark: #0284C7;
+  }
+
+  :focus-visible {
+    outline: 3px solid #1B5E20;
+    outline-offset: 2px;
+  }
+
+  html.dark :focus-visible {
+    outline: 3px solid #6EE7B7;
+    outline-offset: 2px;
   }
 }
 
@@ -73,8 +97,9 @@
     display: none !important;
   }
   
-  /* Show only the print-verbale container */
-  .print-verbale {
+  /* Show only the print-verbale or print-cambusa container */
+  .print-verbale,
+  .print-cambusa {
     display: block !important;
     position: absolute !important;
     left: 0 !important;
@@ -83,7 +108,27 @@
     padding: 0 !important;
     margin: 0 !important;
     background: white !important;
+    color: #111827 !important;
     z-index: 9999 !important;
+  }
+
+  .print-cambusa .page-container {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 14mm 16mm !important;
+    display: block !important;
+  }
+
+  .print-cambusa table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    page-break-inside: auto !important;
+  }
+
+  .print-cambusa tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
   
   /* Table structure for repeating headers/footers */

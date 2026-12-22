@@ -324,7 +324,7 @@ Prepara bene lo zaino, metti sempre in cima la mantellina per la pioggia ed un c
         ],
         category: 'manuali_agesci',
         summary: 'Dove trovare il codice di sicurezza della Comunità Capi e a cosa serve.',
-        content: `🐺 Fratellino, il **Codice / PIN di Comunità Capi** è la chiave segreta che tutela la privacy dei verbali, del bilancio e dei dati della Comunità Capi! 🔐
+        content: `🐺 Fratellino, il **Codice / PIN di Comunità Capi** è la chiave segreta che tutela la privacy dei verbali, della cambusa e dei dati della Comunità Capi! 🔐
 
 Puoi trovarlo in due sezioni dell'app:
 1. ⚙️ **Nelle Impostazioni** (\`/settings\`): nella scheda **"Gruppo Scout & Comunità Capi"** trovi il PIN del tuo gruppo e puoi copiarlo con un clic.

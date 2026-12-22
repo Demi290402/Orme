@@ -266,7 +266,7 @@ export default function MembriCoCaPage() {
         const isPending = targetUser.membershipStatus === 'in_attesa';
         const confirmMsg = isPending
             ? `Sei sicuro di voler rifiutare la richiesta di accesso di ${targetUser.firstName} ${targetUser.lastName}?`
-            : `Sei sicuro di voler concludere il servizio di ${targetUser.firstName} ${targetUser.lastName}?\nL'utente perderà immediatamente l'accesso a verbali, bilancio, inventario e lista d'attesa di questo gruppo.`;
+            : `Sei sicuro di voler concludere il servizio di ${targetUser.firstName} ${targetUser.lastName}?\nL'utente perderà immediatamente l'accesso a verbali, cambusa, inventario e lista d'attesa di questo gruppo.`;
         if (!confirm(confirmMsg)) return;
 
         setActionLoadingId(targetUser.id);
@@ -939,7 +939,7 @@ export default function MembriCoCaPage() {
                                 Capi con Accesso Attivo ({activeUsers.length})
                             </h3>
                             <span className="text-[11px] text-gray-400">
-                                Hanno accesso completo a verbali, bilancio, lista d'attesa e inventario.
+                                Hanno accesso completo a verbali, cambusa, lista d'attesa e inventario.
                             </span>
                         </div>
 

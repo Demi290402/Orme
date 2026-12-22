@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
-import { RefreshCw, Loader2 } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { purgeLegacyPwaCaches } from '@/lib/offline';
 
 const UpdateManager: React.FC = () => {
@@ -55,10 +55,9 @@ const UpdateManager: React.FC = () => {
 
   if (checking) {
     return (
-      <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[9999] bg-white shadow-2xl rounded-full px-6 py-3 border border-gray-100 flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-500">
-        <Loader2 size={18} className="text-scout-blue animate-spin" />
-        <span className="text-sm font-bold text-gray-700 whitespace-nowrap">Ricerca di aggiornamenti in corso...</span>
-      </div>
+      <span className="sr-only" aria-live="polite">
+        Verifica aggiornamenti applicazione in corso...
+      </span>
     );
   }
 

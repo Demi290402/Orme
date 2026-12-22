@@ -138,6 +138,27 @@ export const ALL_ITALIAN_PROVINCES: string[] = Array.from(
     new Set(Object.values(ITALIAN_PROVINCIAL_DATA).flat())
 ).sort((a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' }));
 
+export const CODE_TO_PROVINCE: Record<string, string> = Object.entries(PROVINCE_TO_CODE).reduce(
+    (acc, [province, code]) => {
+        // Prioritizza la forma canonica "Valle d'Aosta" / nomi in ITALIAN_PROVINCIAL_DATA
+        if (!acc[code] || ALL_ITALIAN_PROVINCES.includes(province)) {
+            acc[code] = province;
+        }
+        return acc;
+    },
+    {} as Record<string, string>
+);
+
+// Sigle storiche / soppresse mappate alle province attuali per ricerca tollerante
+export const HISTORICAL_CODE_TO_PROVINCE: Record<string, string> = {
+    OT: 'Sassari',
+    OG: 'Nuoro',
+    VS: 'Sud Sardegna',
+    CI: 'Sud Sardegna',
+    FO: 'Forlì-Cesena',
+    PS: 'Pesaro e Urbino',
+};
+
 export const BRANCA_COLORS: Record<string, string> = {
     'L/C': '#FDD835',    // Giallo
     'E/G': '#4CAF50',    // Verde

@@ -14,6 +14,20 @@ ALTER TABLE IF EXISTS public.servizi_trasporto
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'bilancio') THEN
+        DROP POLICY IF EXISTS "Group select bilancio" ON public.bilancio;
+        DROP POLICY IF EXISTS "Group insert bilancio" ON public.bilancio;
+        DROP POLICY IF EXISTS "Group update bilancio" ON public.bilancio;
+        DROP POLICY IF EXISTS "Group delete bilancio" ON public.bilancio;
+        DROP POLICY IF EXISTS "group_select_bilancio" ON public.bilancio;
+        DROP POLICY IF EXISTS "group_insert_bilancio" ON public.bilancio;
+        DROP POLICY IF EXISTS "group_update_bilancio" ON public.bilancio;
+        DROP POLICY IF EXISTS "group_delete_bilancio" ON public.bilancio;
+        DROP POLICY IF EXISTS "Select own group" ON public.bilancio;
+        DROP POLICY IF EXISTS "Insert own group" ON public.bilancio;
+        DROP POLICY IF EXISTS "Update own group" ON public.bilancio;
+        DROP POLICY IF EXISTS "Delete own group" ON public.bilancio;
+        DROP POLICY IF EXISTS "bilancio_active_group_all" ON public.bilancio;
+
         IF EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = 'public' AND table_name = 'bilancio' AND column_name = 'group_id' AND data_type = 'uuid'
@@ -28,14 +42,13 @@ BEGIN
     END IF;
 END $$;
 
-DROP FUNCTION IF EXISTS public.get_my_group_id();
-
 -- 2. Strict Tenant RLS across ALL group-private tables (USING + WITH CHECK)
 --    Removes all legacy global group_name collisions, created_by backdoors for exited
 --    members, and unguarded WITH CHECK (auth.role() = 'authenticated') policies.
 
 -- verbali
 ALTER TABLE public.verbali ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Verbali access policy" ON public.verbali;
 DROP POLICY IF EXISTS "Group isolation on verbali" ON public.verbali;
 DROP POLICY IF EXISTS "Allow group members to manage verbali" ON public.verbali;
 DROP POLICY IF EXISTS "Users can view verbali of their group" ON public.verbali;
@@ -53,6 +66,7 @@ WITH CHECK (public.is_active_group_member(group_id));
 
 -- membri
 ALTER TABLE public.membri ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Membri access policy" ON public.membri;
 DROP POLICY IF EXISTS "Group isolation on membri" ON public.membri;
 DROP POLICY IF EXISTS "Allow group members to manage membri" ON public.membri;
 DROP POLICY IF EXISTS "membri_active_group_all" ON public.membri;
@@ -66,6 +80,7 @@ WITH CHECK (public.is_active_group_member(group_id));
 
 -- impostazioni_verbali
 ALTER TABLE public.impostazioni_verbali ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Impostazioni verbali access policy" ON public.impostazioni_verbali;
 DROP POLICY IF EXISTS "Group isolation on impostazioni_verbali" ON public.impostazioni_verbali;
 DROP POLICY IF EXISTS "Allow group members to manage impostazioni_verbali" ON public.impostazioni_verbali;
 DROP POLICY IF EXISTS "impostazioni_verbali_active_group_all" ON public.impostazioni_verbali;
@@ -157,6 +172,14 @@ DROP POLICY IF EXISTS "Group select bilancio" ON public.bilancio;
 DROP POLICY IF EXISTS "Group insert bilancio" ON public.bilancio;
 DROP POLICY IF EXISTS "Group update bilancio" ON public.bilancio;
 DROP POLICY IF EXISTS "Group delete bilancio" ON public.bilancio;
+DROP POLICY IF EXISTS "group_select_bilancio" ON public.bilancio;
+DROP POLICY IF EXISTS "group_insert_bilancio" ON public.bilancio;
+DROP POLICY IF EXISTS "group_update_bilancio" ON public.bilancio;
+DROP POLICY IF EXISTS "group_delete_bilancio" ON public.bilancio;
+DROP POLICY IF EXISTS "Select own group" ON public.bilancio;
+DROP POLICY IF EXISTS "Insert own group" ON public.bilancio;
+DROP POLICY IF EXISTS "Update own group" ON public.bilancio;
+DROP POLICY IF EXISTS "Delete own group" ON public.bilancio;
 DROP POLICY IF EXISTS "bilancio_active_group_all" ON public.bilancio;
 
 CREATE POLICY "bilancio_active_group_all"
@@ -165,6 +188,8 @@ FOR ALL
 TO authenticated
 USING (public.is_active_group_member(group_id))
 WITH CHECK (public.is_active_group_member(group_id));
+
+DROP FUNCTION IF EXISTS public.get_my_group_id() CASCADE;
 
 -- lista_attesa (NO direct anon INSERT or SELECT! Public signup goes ONLY through intake RPC)
 ALTER TABLE public.lista_attesa ENABLE ROW LEVEL SECURITY;

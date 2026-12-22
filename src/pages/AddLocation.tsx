@@ -10,6 +10,7 @@ import RichTextEditor from '@/components/RichTextEditor';
 // import { addPoints } from '@/lib/gamification'; // Handled in addLocation now
 
 import { ITALIAN_PROVINCIAL_DATA, ITALIAN_REGIONS } from '@/lib/constants';
+import { canonicalizeProvince, canonicalizeRegion } from '@/lib/locationSearch';
 
 interface ContactFormItem {
     id: string;
@@ -319,13 +320,13 @@ export default function AddLocation() {
                         beds: found.beds?.toString() || '',
                         accantonamentoCapacity: found.accantonamentoCapacity?.toString() || '',
                         bathrooms: found.bathrooms?.toString() || '',
-                        hasTents: found.hasTents,
-                        hasRS: found.hasRoverService,
-                        hasRefectory: found.hasRefectory,
-                        hasChurch: found.hasChurch,
-                        hasGreenSpace: found.hasGreenSpace,
-                        hasEquippedKitchen: found.hasEquippedKitchen,
-                        hasPoles: found.hasPoles,
+                        hasTents: found.hasTents || false,
+                        hasRS: found.hasRoverService || false,
+                        hasRefectory: found.hasRefectory || false,
+                        hasChurch: found.hasChurch || false,
+                        hasGreenSpace: found.hasGreenSpace || false,
+                        hasEquippedKitchen: found.hasEquippedKitchen || false,
+                        hasPoles: found.hasPoles || false,
                         hasDisabledAccess: found.hasDisabledAccess || false,
                         hasHeating: found.hasHeating || false,
                         hasWaterPoints: found.hasWaterPoints || false,
@@ -556,8 +557,8 @@ export default function AddLocation() {
 
         const locationData = {
             name: formData.name,
-            region: formData.region,
-            province: formData.province,
+            region: canonicalizeRegion(formData.region) || formData.region,
+            province: canonicalizeProvince(formData.province) || formData.province,
             commune: formData.commune,
             address: formData.address,
             googleMapsLink: formData.googleMapsLink,

@@ -20,6 +20,11 @@ import {
 } from './offline';
 import { findDuplicateLocation } from './duplicateDetection';
 import { sanitizeUrl } from './sanitize';
+import {
+    PaginatedSearchResponse,
+    SearchFilterState,
+    runClientCatalogSearch,
+} from './locationSearch';
 
 // =====================================================
 // HELPERS DI AUTORIZZAZIONE E STATO
@@ -39,6 +44,20 @@ export class LoginError extends Error {
         super(message);
         this.name = 'LoginError';
         this.code = code;
+    }
+}
+
+export class NetworkLoadError extends Error {
+    constructor(message = 'Impossibile contattare il catalogo dei luoghi. Verifica la connessione e riprova.') {
+        super(message);
+        this.name = 'NetworkLoadError';
+    }
+}
+
+export class OfflineNoCacheError extends Error {
+    constructor(message = 'Sei offline e non ci sono luoghi salvati su questo dispositivo.') {
+        super(message);
+        this.name = 'OfflineNoCacheError';
     }
 }
 
@@ -910,6 +929,130 @@ export function invalidateLocationsCache(): void {
     memoryLocationsCache = null;
 }
 
+function buildSearchRpcPayload(criteria: Partial<SearchFilterState>) {
+    const overnight =
+        criteria.overnightMode && criteria.overnightMode !== 'any'
+            ? criteria.overnightMode
+            : criteria.hasBeds || (criteria.minBeds && criteria.minBeds > 0)
+              ? 'beds'
+              : criteria.hasAccantonamento || (criteria.minAccantonamento && criteria.minAccantonamento > 0)
+                ? 'accantonamento'
+                : criteria.hasTents
+                  ? 'tents'
+                  : null;
+
+    return {
+        p_search: criteria.searchTerm?.trim() || null,
+        p_regions: criteria.selectedRegions && criteria.selectedRegions.length > 0 ? criteria.selectedRegions : null,
+        p_provinces: criteria.selectedProvinces && criteria.selectedProvinces.length > 0 ? criteria.selectedProvinces : null,
+        p_participants: criteria.participants && criteria.participants > 0 ? criteria.participants : null,
+        p_overnight: overnight,
+        p_min_beds: criteria.minBeds && criteria.minBeds > 0 ? criteria.minBeds : null,
+        p_min_accantonamento: criteria.minAccantonamento && criteria.minAccantonamento > 0 ? criteria.minAccantonamento : null,
+        p_has_kitchen: Boolean(criteria.hasEquippedKitchen),
+        p_has_green_space: Boolean(criteria.hasGreenSpace),
+        p_has_water: Boolean(criteria.hasWaterPoints),
+        p_has_heating: Boolean(criteria.hasHeating),
+        p_has_disabled_access: Boolean(criteria.hasDisabledAccess),
+        p_has_poles: Boolean(criteria.hasPoles),
+        p_branches: criteria.selectedBranches && criteria.selectedBranches.length > 0 ? criteria.selectedBranches : null,
+        p_activities: criteria.selectedActivities && criteria.selectedActivities.length > 0 ? criteria.selectedActivities : null,
+        p_staleness: criteria.selectedStaleness && criteria.selectedStaleness.length > 0 ? criteria.selectedStaleness : null,
+        p_include_candidates: Boolean(criteria.includeCandidates),
+    };
+}
+
+/**
+ * Ricerca paginata e conteggi lato server sul perimetro autorizzato del catalogo pubblico.
+ * Restituisce solo proiezione minima (zero contatti privati); offline ricade sulla cache pubblica locale.
+ * Distingue errori di rete (`NetworkLoadError`) da offline senza cache (`OfflineNoCacheError`).
+ */
+export async function searchLocationsCatalog(
+    criteria: Partial<SearchFilterState>
+): Promise<PaginatedSearchResponse<Location>> {
+    const page = Math.max(1, Number(criteria.page) || 1);
+    const pageSize = Math.max(1, Math.min(100, Number(criteria.pageSize) || 24));
+
+    if (!isOnline()) {
+        const cached = getCachedData<any[]>('locations');
+        if (!cached) {
+            throw new OfflineNoCacheError();
+        }
+        const mapped = cached.map((r) => mapSupabasePublicLocationToLocation(stripReservedFieldsFromLocationRow(r)));
+        return runClientCatalogSearch(mapped, { ...criteria, page, pageSize });
+    }
+
+    const payload = {
+        ...buildSearchRpcPayload(criteria),
+        p_page: page,
+        p_page_size: pageSize,
+    };
+
+    const { data, error } = await supabase.rpc('search_locations_public', payload);
+    if (error || !data || typeof data !== 'object') {
+        throw new NetworkLoadError();
+    }
+
+    const rawItems: any[] = Array.isArray((data as any).items) ? (data as any).items : [];
+    const items = rawItems.map((row) =>
+        mapSupabasePublicLocationToLocation(stripReservedFieldsFromLocationRow(row))
+    );
+
+    // Warm public cache quietly ONLY when inspecting default unfiltered catalog page 1 (keeps zero private data)
+    return {
+        items,
+        totalCount: Number((data as any).totalCount ?? items.length),
+        confirmedCount: Number((data as any).confirmedCount ?? items.length),
+        candidateCount: Number((data as any).candidateCount ?? 0),
+        candidateAvailableCount: Number((data as any).candidateAvailableCount ?? 0),
+        mappedVerifiedCount: Number((data as any).mappedVerifiedCount ?? 0),
+        unmappedCount: Number((data as any).unmappedCount ?? 0),
+        page: Number((data as any).page ?? page),
+        pageSize: Number((data as any).pageSize ?? pageSize),
+        source: 'server',
+    };
+}
+
+/**
+ * Recupera la proiezione minima dei pin geografici per la vista Mappa condividendo gli stessi filtri lato server.
+ */
+export async function getLocationsMapPins(
+    criteria: Partial<SearchFilterState>
+): Promise<PaginatedSearchResponse<Location>> {
+    if (!isOnline()) {
+        const cached = getCachedData<any[]>('locations');
+        if (!cached) {
+            throw new OfflineNoCacheError();
+        }
+        const mapped = cached.map((r) => mapSupabasePublicLocationToLocation(stripReservedFieldsFromLocationRow(r)));
+        return runClientCatalogSearch(mapped, { ...criteria, page: 1, pageSize: 2000 });
+    }
+
+    const payload = buildSearchRpcPayload(criteria);
+    const { data, error } = await supabase.rpc('get_locations_map_pins', payload);
+    if (error || !data || typeof data !== 'object') {
+        throw new NetworkLoadError();
+    }
+
+    const rawItems: any[] = Array.isArray((data as any).items) ? (data as any).items : [];
+    const items = rawItems.map((row) =>
+        mapSupabasePublicLocationToLocation(stripReservedFieldsFromLocationRow(row))
+    );
+
+    return {
+        items,
+        totalCount: Number((data as any).totalCount ?? items.length),
+        confirmedCount: Number((data as any).confirmedCount ?? items.length),
+        candidateCount: Number((data as any).candidateCount ?? 0),
+        candidateAvailableCount: Number((data as any).candidateAvailableCount ?? 0),
+        mappedVerifiedCount: Number((data as any).mappedVerifiedCount ?? 0),
+        unmappedCount: Number((data as any).unmappedCount ?? 0),
+        page: 1,
+        pageSize: items.length || 1,
+        source: 'server',
+    };
+}
+
 /**
  * Carica il catalogo pubblico delle strutture tramite la vista `locations_public`
  * con paginazione automatica per supportare oltre 1.000 luoghi senza troncamento.
@@ -1649,6 +1792,12 @@ function convertLocationToSupabaseFormat(location: Partial<Location>): {
     };
 }
 
+function toOptionalBoolean(val: unknown): boolean | undefined {
+    if (val === true) return true;
+    if (val === false) return false;
+    return undefined;
+}
+
 function mapSupabasePublicLocationToLocation(data: any): Location {
     let facebook = data.facebook ? sanitizeUrl(data.facebook) || undefined : undefined;
     let instagram = data.instagram ? sanitizeUrl(data.instagram) || undefined : undefined;
@@ -1695,18 +1844,22 @@ function mapSupabasePublicLocationToLocation(data: any): Location {
             return { lat, lng };
         })(),
         beds: data.beds ?? undefined,
+        bedsMin: data.beds_min ?? undefined,
+        bedsMax: data.beds_max ?? undefined,
         accantonamentoCapacity: data.accantonamento_capacity ?? undefined,
         bathrooms: data.bathrooms ?? undefined,
-        hasTents: Boolean(data.has_tents),
-        hasRefectory: Boolean(data.has_refectory),
-        hasRoverService: Boolean(data.has_rover_service),
-        hasChurch: Boolean(data.has_church),
-        hasGreenSpace: Boolean(data.has_green_space),
-        hasEquippedKitchen: Boolean(data.has_equipped_kitchen),
-        hasPoles: Boolean(data.has_poles),
-        hasDisabledAccess: Boolean(data.has_disabled_access),
-        hasHeating: Boolean(data.has_heating),
-        hasWaterPoints: Boolean(data.has_water_points),
+        hasTents: toOptionalBoolean(data.has_tents),
+        hasRefectory: toOptionalBoolean(data.has_refectory),
+        hasRoverService: toOptionalBoolean(data.has_rover_service),
+        hasChurch: toOptionalBoolean(data.has_church),
+        hasGreenSpace: toOptionalBoolean(data.has_green_space),
+        hasEquippedKitchen: toOptionalBoolean(data.has_equipped_kitchen),
+        hasPoles: toOptionalBoolean(data.has_poles),
+        hasDisabledAccess: toOptionalBoolean(data.has_disabled_access),
+        hasHeating: toOptionalBoolean(data.has_heating),
+        hasWaterPoints: toOptionalBoolean(data.has_water_points),
+        matchStatus: data.match_status === 'candidate' ? 'candidate' : (data.match_status === 'confirmed' ? 'confirmed' : undefined),
+        candidateReasons: Array.isArray(data.candidate_reasons) ? data.candidate_reasons : undefined,
         truckDistance: data.truck_distance || '',
         hasPastures: Boolean(data.has_pastures),
         hasInsects: Boolean(data.has_insects),

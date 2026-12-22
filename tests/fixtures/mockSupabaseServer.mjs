@@ -85,8 +85,149 @@ const PUBLIC_LOCATION_COLS = [
     'has_very_busy_area', 'other_attention', 'other_logistics', 'rover_service_description',
     'restrictions', 'other_restrictions', 'website', 'facebook', 'instagram', 'google_maps_link',
     'description', 'pricing', 'availability_status', 'avg_rating', 'reviews_count',
-    'price_category', 'views_count', 'last_updated_at', 'last_updated_by', 'created_at',
+    'price_category', 'views_count', 'is_public', 'last_updated_at', 'last_updated_by', 'created_at',
 ];
+
+const SUMMARY_LOCATION_COLS = [
+    'id', 'name', 'region', 'province', 'commune', 'address', 'activities', 'quick_note',
+    'coordinates', 'google_maps_link', 'beds', 'accantonamento_capacity', 'bathrooms',
+    'has_tents', 'has_refectory', 'has_rover_service', 'has_church', 'has_green_space',
+    'has_equipped_kitchen', 'has_poles', 'has_disabled_access', 'has_heating', 'has_water_points',
+    'truck_distance', 'restrictions', 'website', 'facebook', 'instagram', 'pricing',
+    'availability_status', 'avg_rating', 'reviews_count', 'price_category', 'views_count',
+    'last_updated_at', 'last_updated_by', 'created_at',
+];
+
+const MAP_PIN_COLS = [
+    'id', 'name', 'region', 'province', 'commune', 'address', 'coordinates', 'google_maps_link',
+    'beds', 'accantonamento_capacity', 'has_tents', 'has_heating', 'has_water_points',
+    'has_disabled_access', 'truck_distance', 'restrictions', 'pricing', 'avg_rating', 'reviews_count',
+];
+
+const MOCK_BRANCH_ACTIVITIES = {
+    'L/C': ['Caccia giungla', 'Caccia primaverile', 'Caccia di Accettazione', 'Caccia invernale', 'Vacanze di Branco'],
+    'E/G': ['Campo invernale', 'Campo primaverile', 'San Giorgio', 'Campo estivo'],
+    'R/S': ['Route invernale', 'Route primaverile', 'Route estiva'],
+    'Co.Ca.': ['Pernotto comunità capi'],
+    'Gruppo': ['Uscita di apertura', 'Campo di gruppo'],
+};
+
+const MOCK_REGION_ALIASES = {
+    'vda': "Valle d'Aosta",
+    'val d aosta': "Valle d'Aosta",
+    'valle daosta': "Valle d'Aosta",
+    'valle aosta': "Valle d'Aosta",
+    'aosta': "Valle d'Aosta",
+    'taa': 'Trentino-Alto Adige',
+    'trentino': 'Trentino-Alto Adige',
+    'alto adige': 'Trentino-Alto Adige',
+    'sudtirol': 'Trentino-Alto Adige',
+    'fvg': 'Friuli-Venezia Giulia',
+    'friuli': 'Friuli-Venezia Giulia',
+    'emilia': 'Emilia-Romagna',
+    'romagna': 'Emilia-Romagna',
+};
+
+const MOCK_PROVINCE_ALIASES = {
+    'roma': 'Roma',
+    'roma capitale': 'Roma',
+    'rm': 'Roma',
+    'milano': 'Milano',
+    'mi': 'Milano',
+    'torino': 'Torino',
+    'to': 'Torino',
+    'napoli': 'Napoli',
+    'na': 'Napoli',
+    'bari': 'Bari',
+    'ba': 'Bari',
+    'barletta andria trani': 'Barletta-Andria-Trani',
+    'bat': 'Barletta-Andria-Trani',
+    'bt': 'Barletta-Andria-Trani',
+    'foggia': 'Foggia',
+    'fg': 'Foggia',
+    'lecce': 'Lecce',
+    'le': 'Lecce',
+    'brindisi': 'Brindisi',
+    'br': 'Brindisi',
+    'taranto': 'Taranto',
+    'ta': 'Taranto',
+    'forli cesena': 'Forlì-Cesena',
+    'forli': 'Forlì-Cesena',
+    'fc': 'Forlì-Cesena',
+    'fo': 'Forlì-Cesena',
+    'l aquila': "L'Aquila",
+    'laquila': "L'Aquila",
+    'aq': "L'Aquila",
+    'rieti': 'Rieti',
+    'ri': 'Rieti',
+    'bergamo': 'Bergamo',
+    'bg': 'Bergamo',
+    'brescia': 'Brescia',
+    'bs': 'Brescia',
+    'firenze': 'Firenze',
+    'fi': 'Firenze',
+    'arezzo': 'Arezzo',
+    'ar': 'Arezzo',
+    'perugia': 'Perugia',
+    'pg': 'Perugia',
+    'cosenza': 'Cosenza',
+    'cs': 'Cosenza',
+    'reggio emilia': 'Reggio Emilia',
+    're': 'Reggio Emilia',
+    'reggio calabria': 'Reggio Calabria',
+    'rc': 'Reggio Calabria',
+    'pesaro e urbino': 'Pesaro e Urbino',
+    'pesaro urbino': 'Pesaro e Urbino',
+    'pu': 'Pesaro e Urbino',
+    'ps': 'Pesaro e Urbino',
+    'aosta': "Valle d'Aosta",
+    'valle d aosta': "Valle d'Aosta",
+    'ao': "Valle d'Aosta",
+};
+
+function normSearchText(v) {
+    return String(v || '')
+        .replace(/[\u2018\u2019\u201B\u02BC\u00B4`']/g, ' ')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function expandMockToponymVariants(normText) {
+    if (!normText) return [];
+    const variants = new Set([normText]);
+    if (/\bs\b/.test(normText)) {
+        variants.add(normText.replace(/\bs\b/g, 'san').replace(/\s+/g, ' ').trim());
+        variants.add(normText.replace(/\bs\b/g, 'sant').replace(/\s+/g, ' ').trim());
+        variants.add(normText.replace(/\bs\b/g, 'santa').replace(/\s+/g, ' ').trim());
+        variants.add(normText.replace(/\bs\b/g, 'santo').replace(/\s+/g, ' ').trim());
+    }
+    if (/\b(?:san|sant|santa|santo)\b/.test(normText)) {
+        variants.add(normText.replace(/\b(?:san|sant|santa|santo)\b/g, 's').replace(/\s+/g, ' ').trim());
+    }
+    return Array.from(variants);
+}
+
+function canonRegionMock(v) {
+    const norm = normSearchText(v);
+    if (!norm) return '';
+    return MOCK_REGION_ALIASES[norm] || MOCK_REGION_ALIASES[norm.replace(/\s+/g, '')] || String(v).trim();
+}
+
+function canonProvMock(v) {
+    const cleaned = String(v || '')
+        .replace(/\([A-Za-z]{2,3}\)/g, '')
+        .replace(/^\s*(città\s+metropolitana\s+di|citta\s+metropolitana\s+di|provincia\s+(?:autonoma\s+)?di)\s+/i, '')
+        .trim();
+    const norm = normSearchText(cleaned);
+    if (MOCK_PROVINCE_ALIASES[norm]) return MOCK_PROVINCE_ALIASES[norm];
+    const comp = norm.replace(/\s+/g, '');
+    if (MOCK_PROVINCE_ALIASES[comp]) return MOCK_PROVINCE_ALIASES[comp];
+    return cleaned || String(v || '').trim();
+}
 
 const PRIVILEGED_USER_COLS = new Set([
     'group_id', 'group_name', 'region', 'scout_zone',
@@ -237,6 +378,250 @@ export function createMockSupabaseServer(initialConfig = {}) {
 
     function isGroupAdmin(user) {
         return isActiveMember(user) && user.group_role === 'capo_gruppo';
+    }
+
+    function canManageCambusaPlan(user, pianoId) {
+        if (!isActiveMember(user) || !pianoId) return false;
+        const plan = db.cambusa_piani.find((p) => p.id === pianoId);
+        if (!plan || String(plan.group_id) !== String(user.group_id)) return false;
+        if (plan.created_by === user.id) return true;
+        return db.cambusa_piano_autorizzazioni.some(
+            (a) =>
+                a.piano_id === plan.id &&
+                String(a.group_id) === String(plan.group_id) &&
+                a.user_id === user.id &&
+                a.permesso === 'gestore'
+        );
+    }
+
+    function canAccessCambusaList(user, pianoId) {
+        if (!isActiveMember(user) || !pianoId) return false;
+        const plan = db.cambusa_piani.find((p) => p.id === pianoId);
+        if (!plan || String(plan.group_id) !== String(user.group_id)) return false;
+        if (plan.created_by === user.id) return true;
+        return db.cambusa_piano_autorizzazioni.some(
+            (a) =>
+                a.piano_id === plan.id &&
+                String(a.group_id) === String(plan.group_id) &&
+                a.user_id === user.id &&
+                (a.permesso === 'gestore' || a.permesso === 'solo_spesa')
+        );
+    }
+
+    function upsertByConflictCols(rowsRef, items, conflictCols, defaultsFn) {
+        const out = [];
+        for (const rawItem of items) {
+            const matchIdx =
+                conflictCols.length > 0
+                    ? rowsRef.findIndex((existing) =>
+                          conflictCols.every((col) => String(existing[col] ?? '') === String(rawItem[col] ?? ''))
+                      )
+                    : rawItem.id
+                    ? rowsRef.findIndex((existing) => existing.id === rawItem.id)
+                    : -1;
+            if (matchIdx >= 0) {
+                Object.assign(rowsRef[matchIdx], rawItem, { updated_at: new Date().toISOString() });
+                out.push(rowsRef[matchIdx]);
+            } else {
+                const created = defaultsFn(rawItem);
+                rowsRef.push(created);
+                out.push(created);
+            }
+        }
+        return out;
+    }
+
+    function isLocationVisibleToCaller(loc, user) {
+        if (loc.is_public !== false) return true;
+        return isActiveMember(user) && String(loc.group_id || '') === String(user.group_id || '');
+    }
+
+    function runMockCatalogSearch(args, user) {
+        const searchTerm = String(args.p_search || '').trim();
+        const searchNorm = normSearchText(searchTerm);
+        const searchComp = searchNorm.replace(/\s+/g, '');
+        const regions = Array.isArray(args.p_regions) ? args.p_regions.filter(Boolean) : [];
+        const provinces = Array.isArray(args.p_provinces) ? args.p_provinces.filter(Boolean) : [];
+        const participants = args.p_participants && Number(args.p_participants) > 0 ? Number(args.p_participants) : null;
+        const overnight = String(args.p_overnight || 'any').toLowerCase();
+        const minBeds = args.p_min_beds && Number(args.p_min_beds) > 0 ? Number(args.p_min_beds) : null;
+        const minAcc = args.p_min_accantonamento && Number(args.p_min_accantonamento) > 0 ? Number(args.p_min_accantonamento) : null;
+        const needBeds = overnight === 'beds' || minBeds !== null;
+        const needAcc = overnight === 'accantonamento' || minAcc !== null;
+        const needTents = overnight === 'tents';
+        const reqBeds = minBeds ?? (needBeds ? participants : null);
+        const reqAcc = minAcc ?? (needAcc ? participants : null);
+        const includeCandidates = Boolean(args.p_include_candidates);
+        const page = Math.max(1, Number(args.p_page) || 1);
+        const pageSize = Math.max(1, Math.min(100, Number(args.p_page_size) || 24));
+        const branches = Array.isArray(args.p_branches) ? args.p_branches.filter(Boolean) : [];
+        const activities = Array.isArray(args.p_activities) ? args.p_activities.filter(Boolean) : [];
+        const staleness = Array.isArray(args.p_staleness) ? args.p_staleness.map(Number) : [];
+
+        const visibleRows = db.locations.filter((loc) => isLocationVisibleToCaller(loc, user));
+        const evaluated = [];
+
+        for (const loc of visibleRows) {
+            const candidateReasons = [];
+            let relevance = 0;
+
+            if (searchNorm) {
+                const locNameN = normSearchText(loc.name);
+                const locCommN = normSearchText(loc.commune);
+                const locProvC = normSearchText(canonProvMock(loc.province));
+                const locRegC = normSearchText(canonRegionMock(loc.region));
+                const qProvC = normSearchText(canonProvMock(searchTerm));
+                const qRegC = normSearchText(canonRegionMock(searchTerm));
+                const combined = `${locNameN} ${locCommN} ${locProvC} ${locRegC} ${normSearchText(loc.quick_note)} ${normSearchText(loc.address)}`;
+                const combinedComp = combined.replace(/\s+/g, '');
+
+                const searchVariants = expandMockToponymVariants(searchNorm);
+                const variantHit = searchVariants.some((sv) => {
+                    const svComp = sv.replace(/\s+/g, '');
+                    return combined.includes(sv) || (svComp.length >= 2 && combinedComp.includes(svComp));
+                });
+
+                const singleHit =
+                    variantHit ||
+                    locNameN.includes(searchNorm) ||
+                    locNameN.replace(/\s+/g, '').includes(searchComp) ||
+                    locCommN.includes(searchNorm) ||
+                    locCommN.replace(/\s+/g, '').includes(searchComp) ||
+                    (locProvC && (locProvC.includes(searchNorm) || locProvC === qProvC)) ||
+                    (locRegC && (locRegC.includes(searchNorm) || locRegC === qRegC)) ||
+                    combined.includes(searchNorm) ||
+                    (searchComp.length >= 2 && combinedComp.includes(searchComp));
+
+                let tokenHit = singleHit;
+                if (!tokenHit) {
+                    const tokens = searchNorm.split(' ').filter(Boolean);
+                    if (tokens.length > 1) {
+                        tokenHit = tokens.every((t) => combined.includes(t) || combinedComp.includes(t));
+                    }
+                }
+                if (!tokenHit) continue;
+                if (locNameN === searchNorm) relevance = 100;
+                else if (locNameN.includes(searchNorm)) relevance = 50;
+                else if (locCommN.includes(searchNorm)) relevance = 35;
+                else relevance = 15;
+            }
+
+            if (regions.length > 0) {
+                const lr = normSearchText(canonRegionMock(loc.region));
+                if (!regions.some((r) => normSearchText(canonRegionMock(r)) === lr)) continue;
+            }
+            if (provinces.length > 0) {
+                const lp = normSearchText(canonProvMock(loc.province));
+                if (!lp || !provinces.some((p) => normSearchText(canonProvMock(p)) === lp)) continue;
+            }
+
+            const bedsKnown = typeof loc.beds === 'number' && !isNaN(loc.beds);
+            const accKnown = typeof loc.accantonamento_capacity === 'number' && !isNaN(loc.accantonamento_capacity);
+
+            if (needBeds) {
+                if (bedsKnown) {
+                    if (loc.beds <= 0 || (reqBeds && loc.beds < reqBeds)) continue;
+                } else {
+                    candidateReasons.push(reqBeds ? `Posti letto (min. ${reqBeds}) da confermare` : 'Numero posti letto da confermare');
+                }
+            }
+            if (needAcc) {
+                if (accKnown) {
+                    if (loc.accantonamento_capacity <= 0 || (reqAcc && loc.accantonamento_capacity < reqAcc)) continue;
+                } else {
+                    candidateReasons.push(reqAcc ? `Posti al coperto (min. ${reqAcc}) da confermare` : 'Capienza al coperto da confermare');
+                }
+            }
+            if (needTents) {
+                if (loc.has_tents === false) continue;
+                if (loc.has_tents === null || loc.has_tents === undefined) {
+                    candidateReasons.push('Disponibilità spazio tende da confermare');
+                } else if (participants && !needBeds && !needAcc) {
+                    candidateReasons.push(`Capienza tende per ${participants} persone da confermare`);
+                }
+            }
+            if (participants && !needBeds && !needAcc && !needTents) {
+                const bedsOk = bedsKnown && loc.beds >= participants;
+                const accOk = accKnown && loc.accantonamento_capacity >= participants;
+                if (!bedsOk && !accOk) {
+                    if (loc.has_tents === true) candidateReasons.push(`Capienza per ${participants} persone in tenda da confermare`);
+                    else if (!bedsKnown || !accKnown) candidateReasons.push(`Capienza per ${participants} persone da confermare`);
+                    else continue;
+                }
+            }
+
+            const checkServ = (flag, val, lbl) => {
+                if (!flag) return true;
+                if (val === false) return false;
+                if (val === null || val === undefined) candidateReasons.push(`${lbl} da confermare`);
+                return true;
+            };
+            if (!checkServ(args.p_has_kitchen, loc.has_equipped_kitchen, 'Cucina attrezzata')) continue;
+            if (!checkServ(args.p_has_green_space, loc.has_green_space, 'Spazio verde')) continue;
+            if (args.p_has_water) {
+                const nonPot = (loc.restrictions || []).some((r) => String(r).toLowerCase().includes('acqua non potabile'));
+                if (nonPot) continue;
+                if (!checkServ(true, loc.has_water_points, "Punti d'acqua potabile")) continue;
+            }
+            if (!checkServ(args.p_has_heating, loc.has_heating, 'Riscaldamento')) continue;
+            if (!checkServ(args.p_has_disabled_access, loc.has_disabled_access, 'Accesso disabili')) continue;
+            if (!checkServ(args.p_has_poles, loc.has_poles, 'Pali da costruzione')) continue;
+
+            if (branches.length > 0) {
+                const validActs = branches.flatMap((b) => MOCK_BRANCH_ACTIVITIES[b] || []);
+                if (!(loc.activities || []).some((a) => validActs.includes(a))) continue;
+            }
+            if (activities.length > 0) {
+                if (!(loc.activities || []).some((a) => activities.includes(a))) continue;
+            }
+            if (staleness.length > 0) {
+                const ageDays = loc.last_updated_at ? (Date.now() - new Date(loc.last_updated_at).getTime()) / 86400000 : 9999;
+                const lvl = ageDays < 365 ? 0 : ageDays < 730 ? 1 : ageDays < 1095 ? 2 : 3;
+                if (!staleness.includes(lvl)) continue;
+            }
+
+            evaluated.push({
+                loc,
+                candidateReasons,
+                matchStatus: candidateReasons.length > 0 ? 'candidate' : 'confirmed',
+                relevance,
+            });
+        }
+
+        const confirmedRows = evaluated.filter((e) => e.matchStatus === 'confirmed');
+        const candidateRows = evaluated.filter((e) => e.matchStatus === 'candidate');
+
+        const stableSort = (a, b) => {
+            if (b.relevance !== a.relevance) return b.relevance - a.relevance;
+            const dA = a.loc.last_updated_at || a.loc.created_at || '';
+            const dB = b.loc.last_updated_at || b.loc.created_at || '';
+            if (dB !== dA) return dB.localeCompare(dA);
+            return String(a.loc.id).localeCompare(String(b.loc.id));
+        };
+
+        confirmedRows.sort(stableSort);
+        candidateRows.sort(stableSort);
+
+        const scoped = includeCandidates ? [...confirmedRows, ...candidateRows] : confirmedRows;
+        const mappedVerifiedCount = scoped.filter(
+            ({ loc }) => loc.coordinates && !isNaN(Number(loc.coordinates.lat)) && !isNaN(Number(loc.coordinates.lng))
+        ).length;
+
+        const start = (page - 1) * pageSize;
+        const paged = scoped.slice(start, start + pageSize);
+
+        return {
+            scoped,
+            paged,
+            confirmedCount: confirmedRows.length,
+            candidateCount: includeCandidates ? candidateRows.length : 0,
+            candidateAvailableCount: candidateRows.length,
+            totalCount: scoped.length,
+            mappedVerifiedCount,
+            unmappedCount: Math.max(0, scoped.length - mappedVerifiedCount),
+            page,
+            pageSize,
+        };
     }
 
     const BASE_CORS_HEADERS = {
@@ -438,6 +823,46 @@ export function createMockSupabaseServer(initialConfig = {}) {
 
                 if (fnName === 'verify_group_pin') {
                     return sendJson(res, 404, { code: 'PGRST202', message: 'Function verify_group_pin does not exist' });
+                }
+
+                if (fnName === 'search_locations_public') {
+                    const out = runMockCatalogSearch(args, caller);
+                    const items = out.paged.map(({ loc, matchStatus, candidateReasons }) => ({
+                        ...projectObject(loc, SUMMARY_LOCATION_COLS),
+                        match_status: matchStatus,
+                        candidate_reasons: candidateReasons,
+                    }));
+                    return sendJson(res, 200, {
+                        items,
+                        confirmedCount: out.confirmedCount,
+                        candidateCount: out.candidateCount,
+                        candidateAvailableCount: out.candidateAvailableCount,
+                        totalCount: out.totalCount,
+                        mappedVerifiedCount: out.mappedVerifiedCount,
+                        unmappedCount: out.unmappedCount,
+                        page: out.page,
+                        pageSize: out.pageSize,
+                    });
+                }
+
+                if (fnName === 'get_locations_map_pins') {
+                    const out = runMockCatalogSearch({ ...args, p_page: 1, p_page_size: 100 }, caller);
+                    const items = out.scoped
+                        .filter(({ loc }) => loc.coordinates && !isNaN(Number(loc.coordinates.lat)) && !isNaN(Number(loc.coordinates.lng)))
+                        .map(({ loc, matchStatus, candidateReasons }) => ({
+                            ...projectObject(loc, MAP_PIN_COLS),
+                            match_status: matchStatus,
+                            candidate_reasons: candidateReasons,
+                        }));
+                    return sendJson(res, 200, {
+                        items,
+                        confirmedCount: out.confirmedCount,
+                        candidateCount: out.candidateCount,
+                        candidateAvailableCount: out.candidateAvailableCount,
+                        totalCount: out.totalCount,
+                        mappedVerifiedCount: out.mappedVerifiedCount,
+                        unmappedCount: out.unmappedCount,
+                    });
                 }
 
                 if (fnName === 'submit_public_waitlist_entry') {
@@ -754,6 +1179,81 @@ export function createMockSupabaseServer(initialConfig = {}) {
                     return sendJson(res, 200, { success: true, inserted });
                 }
 
+                if (fnName === 'get_cambusa_accessible_summaries') {
+                    if (!isActiveMember(caller)) return sendJson(res, 200, []);
+                    const list = db.cambusa_piani
+                        .filter((p) => canAccessCambusaList(caller, p.id))
+                        .map((p) => {
+                            const auth = db.cambusa_piano_autorizzazioni.find(
+                                (a) => a.piano_id === p.id && a.user_id === caller.id
+                            );
+                            return {
+                                id: p.id,
+                                group_id: p.group_id,
+                                created_by: p.created_by,
+                                evento_id: p.evento_id ?? null,
+                                titolo: p.titolo,
+                                branca: p.branca,
+                                attivita_tipo: p.attivita_tipo,
+                                data_inizio: p.data_inizio,
+                                data_fine: p.data_fine,
+                                stato: p.stato,
+                                revisione: p.revisione,
+                                finestre_spesa: p.configurazione?.finestreSpesa ?? [],
+                                negozi: p.configurazione?.negozi ?? [],
+                                caller_permesso: p.created_by === caller.id ? 'creatore' : (auth?.permesso ?? 'nessuno'),
+                                updated_at: p.updated_at,
+                            };
+                        })
+                        .sort((a, b) => a.data_inizio.localeCompare(b.data_inizio) || b.updated_at.localeCompare(a.updated_at));
+                    return sendJson(res, 200, list);
+                }
+
+                if (fnName === 'sync_cambusa_spesa_checkoff') {
+                    const row = db.cambusa_spesa_righe.find((r) => r.id === args.p_riga_id);
+                    if (!row) {
+                        return sendJson(res, 200, { status: 'not_found' });
+                    }
+                    if (!isActiveMember(caller) || String(row.group_id) !== String(caller.group_id) || !canAccessCambusaList(caller, row.piano_id)) {
+                        return sendJson(res, 403, { code: '42501', message: 'Accesso negato alla lista spesa.' });
+                    }
+                    if (args.p_op_id && row.last_op_id === args.p_op_id) {
+                        return sendJson(res, 200, { status: 'idempotent_ok', row });
+                    }
+                    if (
+                        args.p_expected_revision !== null &&
+                        args.p_expected_revision !== undefined &&
+                        Number(row.riga_revisione) !== Number(args.p_expected_revision)
+                    ) {
+                        return sendJson(res, 200, { status: 'conflict', serverRow: row });
+                    }
+                    const preso = Boolean(args.p_preso);
+                    const qConf = Math.max(0, Number(args.p_quantita_presa_confezioni ?? 0));
+                    const qUni = Math.max(0, Number(args.p_quantita_presa_unita ?? 0));
+                    const nextStatus = preso ? 'preso' : (qConf > 0 || qUni > 0 ? 'parziale' : 'da_comprare');
+                    row.preso = preso;
+                    row.quantita_presa_confezioni = qConf;
+                    row.quantita_presa_unita = qUni;
+                    row.stato_riga = nextStatus;
+                    if (args.p_prezzo_unitario_centesimi !== null && args.p_prezzo_unitario_centesimi !== undefined) {
+                        row.prezzo_unitario_centesimi = Number(args.p_prezzo_unitario_centesimi);
+                    }
+                    if (args.p_prezzo_origine !== null && args.p_prezzo_origine !== undefined) {
+                        row.prezzo_origine = String(args.p_prezzo_origine);
+                    }
+                    if (args.p_verifica_etichetta_fatta !== null && args.p_verifica_etichetta_fatta !== undefined) {
+                        row.verifica_etichetta_fatta = Boolean(args.p_verifica_etichetta_fatta);
+                    }
+                    if (args.p_negozio_id !== null && args.p_negozio_id !== undefined) {
+                        row.negozio_id = args.p_negozio_id;
+                    }
+                    row.riga_revisione = Number(row.riga_revisione || 1) + 1;
+                    row.last_op_id = args.p_op_id ?? null;
+                    row.updated_by = caller.id;
+                    row.updated_at = new Date().toISOString();
+                    return sendJson(res, 200, { status: 'ok', row });
+                }
+
                 return sendJson(res, 404, { code: 'PGRST202', message: `Unknown RPC ${fnName}` });
             }
 
@@ -1050,10 +1550,12 @@ export function createMockSupabaseServer(initialConfig = {}) {
                     return sendRestResult(req, res, rows);
                 }
 
-                // 3. Public locations view (ZERO contacts/email!)
+                // 3. Public locations view (ZERO contacts/email + respects caller visibility perimeter!)
                 if (table === 'locations_public') {
                     if (req.method !== 'GET') return sendJson(res, 403, { code: '42501', message: 'Read-only view' });
-                    let rows = db.locations.map((l) => projectObject(l, PUBLIC_LOCATION_COLS));
+                    let rows = db.locations
+                        .filter((l) => isLocationVisibleToCaller(l, caller))
+                        .map((l) => projectObject(l, PUBLIC_LOCATION_COLS));
                     rows = applyPostgrestFilters(rows, filters);
                     rows = applyOrdering(rows, order);
                     return sendRestResult(req, res, rows);
@@ -1065,7 +1567,9 @@ export function createMockSupabaseServer(initialConfig = {}) {
                         if (selectParam.includes('contacts') || selectParam.includes('email')) {
                             return sendJson(res, 403, { code: '42501', message: 'permission denied for reserved contact columns' });
                         }
-                        let rows = db.locations.map((l) => projectObject(l, PUBLIC_LOCATION_COLS));
+                        let rows = db.locations
+                            .filter((l) => isLocationVisibleToCaller(l, caller))
+                            .map((l) => projectObject(l, PUBLIC_LOCATION_COLS));
                         rows = applyPostgrestFilters(rows, filters);
                         rows = applyOrdering(rows, order);
                         return sendRestResult(req, res, rows);
@@ -1417,6 +1921,378 @@ export function createMockSupabaseServer(initialConfig = {}) {
                     }
                     if (req.method === 'GET') {
                         return sendRestResult(req, res, db.segnalazioni_problemi.filter((s) => s.user_id === caller.id));
+                    }
+                }
+
+                // 11. Inventario <-> Eventi link (tenant-scoped)
+                if (table === 'inventario_evento_attrezzi') {
+                    if (!isActiveMember(caller)) return sendJson(res, 403, { code: '42501', message: 'Active membership required' });
+                    if (req.method === 'GET') {
+                        const groupEvents = new Set(
+                            db.eventi_calendario
+                                .filter((e) => String(e.group_id) === String(caller.group_id))
+                                .map((e) => e.id)
+                        );
+                        let rows = db.inventario_evento_attrezzi
+                            .filter((r) => String(r.group_id || '') === String(caller.group_id) || groupEvents.has(r.evento_id));
+                        rows = applyPostgrestFilters(rows, filters).map((r) => ({
+                            ...r,
+                            inventario_attrezzi:
+                                db.inventario_attrezzi.find(
+                                    (a) => a.id === r.attrezzo_id && String(a.group_id) === String(caller.group_id)
+                                ) || null,
+                        }));
+                        return sendRestResult(req, res, rows);
+                    }
+                    if (req.method === 'POST') {
+                        const raw = await readRawBody(req);
+                        const body = JSON.parse(raw.toString('utf8') || '{}');
+                        const items = Array.isArray(body) ? body : [body];
+                        for (const item of items) {
+                            const ev = db.eventi_calendario.find((e) => e.id === item.evento_id);
+                            const att = db.inventario_attrezzi.find((a) => a.id === item.attrezzo_id);
+                            if (!ev || String(ev.group_id) !== String(caller.group_id) || !att || String(att.group_id) !== String(caller.group_id)) {
+                                return sendJson(res, 403, { code: '42501', message: 'Cross-tenant event/item link denied' });
+                            }
+                        }
+                        const conflictCols = (url.searchParams.get('on_conflict') || 'evento_id,attrezzo_id')
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                        const resRows = upsertByConflictCols(db.inventario_evento_attrezzi, items, conflictCols, (item) => ({
+                            evento_id: item.evento_id,
+                            attrezzo_id: item.attrezzo_id,
+                            group_id: String(caller.group_id),
+                            quantity: Number(item.quantity ?? 1),
+                            checked_out: Boolean(item.checked_out),
+                            checked_in: Boolean(item.checked_in),
+                        }));
+                        return sendRestResult(req, res, resRows);
+                    }
+                    if (req.method === 'PATCH') {
+                        const raw = await readRawBody(req);
+                        const patch = JSON.parse(raw.toString('utf8') || '{}');
+                        const matched = applyPostgrestFilters(db.inventario_evento_attrezzi, filters);
+                        if (matched.some((r) => String(r.group_id) !== String(caller.group_id))) {
+                            return sendJson(res, 403, { code: '42501', message: 'Cross-tenant update denied' });
+                        }
+                        for (const r of matched) Object.assign(r, patch);
+                        return sendRestResult(req, res, matched);
+                    }
+                    if (req.method === 'DELETE') {
+                        const matched = applyPostgrestFilters(db.inventario_evento_attrezzi, filters);
+                        if (matched.some((r) => String(r.group_id) !== String(caller.group_id))) {
+                            return sendJson(res, 403, { code: '42501', message: 'Cross-tenant delete denied' });
+                        }
+                        const set = new Set(matched);
+                        db.inventario_evento_attrezzi = db.inventario_evento_attrezzi.filter((r) => !set.has(r));
+                        return sendJson(res, 200, []);
+                    }
+                }
+
+                // 12. Cambusa Piani (solo creatore o gestore; NEVER solo_spesa!)
+                if (table === 'cambusa_piani') {
+                    if (!isActiveMember(caller)) return sendJson(res, 403, { code: '42501', message: 'Active membership required for cambusa_piani' });
+                    if (req.method === 'GET') {
+                        let rows = db.cambusa_piani.filter((p) => canManageCambusaPlan(caller, p.id));
+                        rows = applyOrdering(applyPostgrestFilters(rows, filters), order);
+                        return sendRestResult(req, res, rows);
+                    }
+                    if (req.method === 'POST') {
+                        const raw = await readRawBody(req);
+                        const body = JSON.parse(raw.toString('utf8') || '{}');
+                        const items = Array.isArray(body) ? body : [body];
+                        const inserted = [];
+                        for (const item of items) {
+                            if (String(item.group_id) !== String(caller.group_id)) {
+                                return sendJson(res, 403, { code: '42501', message: 'Cross-tenant insert denied on cambusa_piani' });
+                            }
+                            if (item.created_by && item.created_by !== caller.id) {
+                                return sendJson(res, 403, { code: '42501', message: 'Cannot spoof created_by on cambusa_piani' });
+                            }
+                            if (item.evento_id) {
+                                const ev = db.eventi_calendario.find((e) => e.id === item.evento_id);
+                                if (!ev || String(ev.group_id) !== String(caller.group_id)) {
+                                    return sendJson(res, 403, { code: '42501', message: 'Cross-tenant evento_id denied on cambusa_piani' });
+                                }
+                            }
+                            const nowIso = new Date().toISOString();
+                            const rec = {
+                                ...item,
+                                id: item.id || crypto.randomUUID(),
+                                group_id: String(caller.group_id),
+                                created_by: caller.id,
+                                updated_by: caller.id,
+                                revisione: Number(item.revisione || 1),
+                                created_at: nowIso,
+                                updated_at: nowIso,
+                            };
+                            db.cambusa_piani.push(rec);
+                            inserted.push(rec);
+                        }
+                        return sendRestResult(req, res, inserted);
+                    }
+                    if (req.method === 'PATCH') {
+                        const raw = await readRawBody(req);
+                        const patch = JSON.parse(raw.toString('utf8') || '{}');
+                        if (patch.group_id && String(patch.group_id) !== String(caller.group_id)) {
+                            return sendJson(res, 403, { code: '42501', message: 'Cross-tenant move denied on cambusa_piani' });
+                        }
+                        if (patch.created_by) {
+                            return sendJson(res, 403, { code: '42501', message: 'Cannot reassign created_by on cambusa_piani' });
+                        }
+                        if (patch.evento_id) {
+                            const ev = db.eventi_calendario.find((e) => e.id === patch.evento_id);
+                            if (!ev || String(ev.group_id) !== String(caller.group_id)) {
+                                return sendJson(res, 403, { code: '42501', message: 'Cross-tenant evento_id denied on cambusa_piani' });
+                            }
+                        }
+                        const matched = applyPostgrestFilters(db.cambusa_piani, filters);
+                        if (matched.some((p) => !canManageCambusaPlan(caller, p.id))) {
+                            return sendJson(res, 403, { code: '42501', message: 'Update denied on cambusa_piani' });
+                        }
+                        const nowIso = new Date().toISOString();
+                        for (const p of matched) Object.assign(p, patch, { updated_by: caller.id, updated_at: nowIso });
+                        return sendRestResult(req, res, matched);
+                    }
+                    if (req.method === 'DELETE') {
+                        const matched = applyPostgrestFilters(db.cambusa_piani, filters);
+                        if (matched.some((p) => String(p.group_id) !== String(caller.group_id) || (p.created_by !== caller.id && !isGroupAdmin(caller)))) {
+                            return sendJson(res, 403, { code: '42501', message: 'Delete denied on cambusa_piani' });
+                        }
+                        const ids = new Set(matched.map((p) => p.id));
+                        db.cambusa_piani = db.cambusa_piani.filter((p) => !ids.has(p.id));
+                        db.cambusa_piano_autorizzazioni = db.cambusa_piano_autorizzazioni.filter((a) => !ids.has(a.piano_id));
+                        db.cambusa_vincoli_riservati = db.cambusa_vincoli_riservati.filter((v) => !ids.has(v.piano_id));
+                        db.cambusa_spesa_righe = db.cambusa_spesa_righe.filter((r) => !ids.has(r.piano_id));
+                        return sendJson(res, 200, []);
+                    }
+                }
+
+                // 13. Cambusa Autorizzazioni
+                if (table === 'cambusa_piano_autorizzazioni') {
+                    if (!isActiveMember(caller)) return sendJson(res, 403, { code: '42501', message: 'Active membership required' });
+                    if (req.method === 'GET') {
+                        let rows = db.cambusa_piano_autorizzazioni.filter(
+                            (a) => String(a.group_id) === String(caller.group_id) && (a.user_id === caller.id || canManageCambusaPlan(caller, a.piano_id))
+                        );
+                        rows = applyPostgrestFilters(rows, filters);
+                        return sendRestResult(req, res, rows);
+                    }
+                    if (req.method === 'POST') {
+                        const raw = await readRawBody(req);
+                        const body = JSON.parse(raw.toString('utf8') || '{}');
+                        const items = Array.isArray(body) ? body : [body];
+                        for (const item of items) {
+                            if (String(item.group_id) !== String(caller.group_id) || !canManageCambusaPlan(caller, item.piano_id)) {
+                                return sendJson(res, 403, { code: '42501', message: 'Unauthorized authorization grant' });
+                            }
+                            const targetUser = db.users.find((u) => u.id === item.user_id);
+                            if (!targetUser || targetUser.membership_status !== 'attivo' || String(targetUser.group_id) !== String(caller.group_id)) {
+                                return sendJson(res, 403, { code: '42501', message: 'Collaboratore non attivo o di altro gruppo' });
+                            }
+                        }
+                        const conflictCols = (url.searchParams.get('on_conflict') || '')
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                        const out = upsertByConflictCols(db.cambusa_piano_autorizzazioni, items, conflictCols, (item) => ({
+                            id: item.id || crypto.randomUUID(),
+                            piano_id: item.piano_id,
+                            group_id: String(caller.group_id),
+                            user_id: item.user_id,
+                            permesso: item.permesso === 'gestore' ? 'gestore' : 'solo_spesa',
+                            granted_by: caller.id,
+                            created_at: new Date().toISOString(),
+                        }));
+                        return sendRestResult(req, res, out);
+                    }
+                    if (req.method === 'PATCH' || req.method === 'DELETE') {
+                        const matched = applyPostgrestFilters(db.cambusa_piano_autorizzazioni, filters);
+                        if (matched.some((a) => String(a.group_id) !== String(caller.group_id) || !canManageCambusaPlan(caller, a.piano_id))) {
+                            return sendJson(res, 403, { code: '42501', message: 'Unauthorized authorization mutation' });
+                        }
+                        if (req.method === 'PATCH') {
+                            const raw = await readRawBody(req);
+                            const patch = JSON.parse(raw.toString('utf8') || '{}');
+                            if (patch.group_id || patch.piano_id) {
+                                return sendJson(res, 403, { code: '42501', message: 'Cross-plan/group move denied' });
+                            }
+                            for (const a of matched) Object.assign(a, patch);
+                            return sendRestResult(req, res, matched);
+                        }
+                        const ids = new Set(matched.map((a) => a.id));
+                        db.cambusa_piano_autorizzazioni = db.cambusa_piano_autorizzazioni.filter((a) => !ids.has(a.id));
+                        return sendJson(res, 200, []);
+                    }
+                }
+
+                // 14. Cambusa Vincoli Riservati (STRICTLY creatore/gestore ONLY - NEVER solo_spesa!)
+                if (table === 'cambusa_vincoli_riservati') {
+                    if (!isActiveMember(caller)) return sendJson(res, 403, { code: '42501', message: 'Active membership required' });
+                    if (req.method === 'GET') {
+                        let rows = db.cambusa_vincoli_riservati.filter(
+                            (v) => String(v.group_id) === String(caller.group_id) && canManageCambusaPlan(caller, v.piano_id)
+                        );
+                        rows = applyPostgrestFilters(rows, filters);
+                        return sendRestResult(req, res, rows);
+                    }
+                    if (req.method === 'POST') {
+                        const raw = await readRawBody(req);
+                        const body = JSON.parse(raw.toString('utf8') || '{}');
+                        const items = Array.isArray(body) ? body : [body];
+                        for (const item of items) {
+                            if (String(item.group_id) !== String(caller.group_id) || !canManageCambusaPlan(caller, item.piano_id)) {
+                                return sendJson(res, 403, { code: '42501', message: 'Gestore permission required for vincoli_riservati' });
+                            }
+                        }
+                        const conflictCols = (url.searchParams.get('on_conflict') || 'piano_id')
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                        const out = upsertByConflictCols(db.cambusa_vincoli_riservati, items, conflictCols, (item) => ({
+                            piano_id: item.piano_id,
+                            group_id: String(caller.group_id),
+                            verifica_staff_stato: item.verifica_staff_stato || 'da_verificare',
+                            verifica_staff_at: item.verifica_staff_at ?? null,
+                            verifica_staff_by: item.verifica_staff_by ?? null,
+                            vincoli: item.vincoli ?? [],
+                            sovrapposizioni: item.sovrapposizioni ?? [],
+                            updated_at: new Date().toISOString(),
+                        }));
+                        return sendRestResult(req, res, out);
+                    }
+                    if (req.method === 'PATCH' || req.method === 'DELETE') {
+                        const matched = applyPostgrestFilters(db.cambusa_vincoli_riservati, filters);
+                        if (matched.some((v) => String(v.group_id) !== String(caller.group_id) || !canManageCambusaPlan(caller, v.piano_id))) {
+                            return sendJson(res, 403, { code: '42501', message: 'Gestore permission required for vincoli_riservati' });
+                        }
+                        if (req.method === 'PATCH') {
+                            const raw = await readRawBody(req);
+                            const patch = JSON.parse(raw.toString('utf8') || '{}');
+                            if (patch.group_id || patch.piano_id) {
+                                return sendJson(res, 403, { code: '42501', message: 'Cross-plan/group move denied' });
+                            }
+                            for (const v of matched) Object.assign(v, patch, { updated_at: new Date().toISOString() });
+                            return sendRestResult(req, res, matched);
+                        }
+                        const pids = new Set(matched.map((v) => v.piano_id));
+                        db.cambusa_vincoli_riservati = db.cambusa_vincoli_riservati.filter((v) => !pids.has(v.piano_id));
+                        return sendJson(res, 200, []);
+                    }
+                }
+
+                // 15. Cambusa Spesa Righe (gestore full CRUD; solo_spesa SELECT & operational UPDATE)
+                if (table === 'cambusa_spesa_righe') {
+                    if (!isActiveMember(caller)) return sendJson(res, 403, { code: '42501', message: 'Active membership required' });
+                    if (req.method === 'GET') {
+                        let rows = db.cambusa_spesa_righe.filter(
+                            (r) => String(r.group_id) === String(caller.group_id) && canAccessCambusaList(caller, r.piano_id)
+                        );
+                        rows = applyOrdering(applyPostgrestFilters(rows, filters), order);
+                        return sendRestResult(req, res, rows);
+                    }
+                    if (req.method === 'POST') {
+                        const raw = await readRawBody(req);
+                        const body = JSON.parse(raw.toString('utf8') || '{}');
+                        const items = Array.isArray(body) ? body : [body];
+                        for (const item of items) {
+                            if (String(item.group_id) !== String(caller.group_id) || !canManageCambusaPlan(caller, item.piano_id)) {
+                                return sendJson(res, 403, { code: '42501', message: 'Gestore permission required to insert spesa rows' });
+                            }
+                        }
+                        const conflictCols = (url.searchParams.get('on_conflict') || '')
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                        const out = upsertByConflictCols(db.cambusa_spesa_righe, items, conflictCols, (item) => ({
+                            id: item.id || crypto.randomUUID(),
+                            ...item,
+                            group_id: String(caller.group_id),
+                            riga_revisione: Number(item.riga_revisione || 1),
+                            last_op_id: item.last_op_id ?? null,
+                            updated_by: caller.id,
+                            updated_at: new Date().toISOString(),
+                        }));
+                        return sendRestResult(req, res, out);
+                    }
+                    if (req.method === 'PATCH') {
+                        const raw = await readRawBody(req);
+                        const patch = JSON.parse(raw.toString('utf8') || '{}');
+                        if (patch.group_id || patch.piano_id) {
+                            return sendJson(res, 403, { code: '42501', message: 'Cross-plan/group move denied' });
+                        }
+                        const matched = applyPostgrestFilters(db.cambusa_spesa_righe, filters);
+                        if (matched.some((r) => String(r.group_id) !== String(caller.group_id) || !canAccessCambusaList(caller, r.piano_id))) {
+                            return sendJson(res, 403, { code: '42501', message: 'Update denied on cambusa_spesa_righe' });
+                        }
+                        for (const r of matched) Object.assign(r, patch, { updated_by: caller.id, updated_at: new Date().toISOString() });
+                        return sendRestResult(req, res, matched);
+                    }
+                    if (req.method === 'DELETE') {
+                        const matched = applyPostgrestFilters(db.cambusa_spesa_righe, filters);
+                        if (matched.some((r) => String(r.group_id) !== String(caller.group_id) || !canManageCambusaPlan(caller, r.piano_id))) {
+                            return sendJson(res, 403, { code: '42501', message: 'Gestore permission required to delete spesa rows' });
+                        }
+                        const ids = new Set(matched.map((r) => r.id));
+                        db.cambusa_spesa_righe = db.cambusa_spesa_righe.filter((r) => !ids.has(r.id));
+                        return sendJson(res, 200, []);
+                    }
+                }
+
+                // 16. Cambusa Ricette & Prezzi Gruppo (active group members + upsert)
+                if (table === 'cambusa_ricette_gruppo' || table === 'cambusa_prezzi_gruppo') {
+                    if (!isActiveMember(caller)) return sendJson(res, 403, { code: '42501', message: `Active membership required for ${table}` });
+                    const rowsRef = db[table];
+                    if (req.method === 'GET') {
+                        let rows = rowsRef.filter((r) => String(r.group_id) === String(caller.group_id));
+                        rows = applyOrdering(applyPostgrestFilters(rows, filters), order);
+                        return sendRestResult(req, res, rows);
+                    }
+                    if (req.method === 'POST') {
+                        const raw = await readRawBody(req);
+                        const body = JSON.parse(raw.toString('utf8') || '{}');
+                        const items = Array.isArray(body) ? body : [body];
+                        for (const item of items) {
+                            if (String(item.group_id) !== String(caller.group_id)) {
+                                return sendJson(res, 403, { code: '42501', message: `Cross-tenant insert denied on ${table}` });
+                            }
+                        }
+                        const conflictCols = (url.searchParams.get('on_conflict') || '')
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                        const nowIso = new Date().toISOString();
+                        const out = upsertByConflictCols(rowsRef, items, conflictCols, (item) => ({
+                            id: item.id || crypto.randomUUID(),
+                            ...item,
+                            group_id: String(caller.group_id),
+                            created_at: nowIso,
+                            updated_at: nowIso,
+                        }));
+                        return sendRestResult(req, res, out);
+                    }
+                    if (req.method === 'PATCH') {
+                        const raw = await readRawBody(req);
+                        const patch = JSON.parse(raw.toString('utf8') || '{}');
+                        if (patch.group_id && String(patch.group_id) !== String(caller.group_id)) {
+                            return sendJson(res, 403, { code: '42501', message: `Cross-tenant move denied on ${table}` });
+                        }
+                        const matched = applyPostgrestFilters(rowsRef, filters);
+                        if (matched.some((r) => String(r.group_id) !== String(caller.group_id))) {
+                            return sendJson(res, 403, { code: '42501', message: `Cross-tenant update denied on ${table}` });
+                        }
+                        for (const r of matched) Object.assign(r, patch, { updated_at: new Date().toISOString() });
+                        return sendRestResult(req, res, matched);
+                    }
+                    if (req.method === 'DELETE') {
+                        const matched = applyPostgrestFilters(rowsRef, filters);
+                        if (matched.some((r) => String(r.group_id) !== String(caller.group_id))) {
+                            return sendJson(res, 403, { code: '42501', message: `Cross-tenant delete denied on ${table}` });
+                        }
+                        const ids = new Set(matched.map((r) => r.id));
+                        db[table] = rowsRef.filter((r) => !ids.has(r.id));
+                        return sendJson(res, 200, []);
                     }
                 }
 

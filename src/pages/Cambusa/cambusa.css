@@ -1,0 +1,79 @@
+/* Animazioni leggere locali per Cambusa: solo transform e opacity */
+
+@keyframes cambusa-step-in {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes cambusa-steam-drift {
+    0% {
+        opacity: 0;
+        transform: translateY(6px) scaleY(0.9);
+    }
+    45% {
+        opacity: 0.72;
+        transform: translateY(-2px) scaleY(1);
+    }
+    100% {
+        opacity: 0;
+        transform: translateY(-10px) scaleY(1.06);
+    }
+}
+
+@keyframes cambusa-row-confirm {
+    0% {
+        transform: scale(0.96);
+    }
+    55% {
+        transform: scale(1.03);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+.cambusa-step-enter {
+    animation: cambusa-step-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cambusa-steam-1 {
+    animation: cambusa-steam-drift 2.4s ease-in-out infinite;
+}
+
+.cambusa-steam-2 {
+    animation: cambusa-steam-drift 2.4s ease-in-out 0.8s infinite;
+}
+
+.cambusa-steam-3 {
+    animation: cambusa-steam-drift 2.4s ease-in-out 1.6s infinite;
+}
+
+.cambusa-check-pop {
+    animation: cambusa-row-confirm 220ms ease-out;
+}
+
+.cambusa-lid-transition {
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+    transform-origin: 58px 82px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cambusa-step-enter,
+    .cambusa-steam-1,
+    .cambusa-steam-2,
+    .cambusa-steam-3,
+    .cambusa-check-pop {
+        animation: none !important;
+        transition: none !important;
+    }
+
+    .cambusa-lid-transition {
+        transition: none !important;
+    }
+}

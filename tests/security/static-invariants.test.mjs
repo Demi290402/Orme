@@ -21,27 +21,30 @@ function walkFiles(dir, extFilter) {
 
 test('Invarianti SQL M0: ogni SECURITY DEFINER imposta search_path esplicito e revoca/concede EXECUTE', () => {
     const migDir = path.join(ROOT, 'supabase/migrations');
-    const m0Files = fs.readdirSync(migDir).filter((f) => f.startsWith('20261203') && f.endsWith('.sql')).sort();
-    assert.equal(m0Files.length, 4, 'Devono esistere tutte e 4 le migrazioni canoniche M0');
+    const canonicalFiles = fs.readdirSync(migDir).filter((f) => /^(20261203|20261204)/.test(f) && f.endsWith('.sql')).sort();
+    assert.ok(canonicalFiles.length >= 5, `Attese >=5 migrazioni canoniche M0+M1, trovate ${canonicalFiles.length}`);
 
     let securityDefinerCount = 0;
-    for (const file of m0Files) {
+    for (const file of canonicalFiles) {
         const sql = fs.readFileSync(path.join(migDir, file), 'utf8');
-        const matches = [...sql.matchAll(/SECURITY\s+DEFINER/gi)];
+        const uncommentedSql = sql.replace(/^\s*--.*$/gm, '');
+        const matches = [...uncommentedSql.matchAll(/SECURITY\s+(?:DEFINER|INVOKER)/gi)];
         securityDefinerCount += matches.length;
         for (const m of matches) {
-            const windowAfter = sql.slice(m.index, m.index + 240);
+            const windowAfter = uncommentedSql.slice(m.index, m.index + 240);
             assert.match(
                 windowAfter,
                 /SET\s+search_path\s*=\s*pg_catalog\s*,\s*public/i,
-                `SECURITY DEFINER in ${file} deve dichiarare SET search_path esplicito`
+                `SECURITY DEFINER/INVOKER in ${file} deve dichiarare SET search_path esplicito`
             );
         }
         assert.doesNotMatch(sql, /USING\s*\(\s*true\s*\)\s*;[\s\S]{0,40}lista_attesa/i);
     }
-    assert.ok(securityDefinerCount >= 10, `Attese >=10 funzioni SECURITY DEFINER hardenizzate, trovate ${securityDefinerCount}`);
+    assert.ok(securityDefinerCount >= 12, `Attese >=12 funzioni hardenizzate M0+M1, trovate ${securityDefinerCount}`);
 
-    // Verifica presenza dei punti chiave nelle 4 migrazioni
+    // Verifica presenza dei punti chiave nelle migrazioni M0+M1
+    const m0Files = canonicalFiles.filter((f) => f.startsWith('20261203'));
+    assert.equal(m0Files.length, 4, 'Devono esistere tutte e 4 le migrazioni canoniche M0');
     const m1 = fs.readFileSync(path.join(migDir, m0Files[0]), 'utf8');
     assert.match(m1, /DROP FUNCTION\s+(?:IF EXISTS\s+)?public\.verify_group_pin/i);
     assert.match(m1, /CREATE TABLE IF NOT EXISTS public\.group_invites/i);

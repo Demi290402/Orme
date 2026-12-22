@@ -263,19 +263,25 @@ export interface Location {
     // Optional
     coordinates?: { lat: number; lng: number };
     beds?: number; // Posti letto effettivi (brandine/letti con materasso forniti)
+    bedsMin?: number;
+    bedsMax?: number;
     accantonamentoCapacity?: number; // Posti in accantonamento a terra con stuoino e sacco a pelo
     bathrooms?: number;
-    hasTents: boolean;
-    hasRefectory: boolean;
-    hasRoverService: boolean;
-    hasChurch: boolean;
-    hasGreenSpace: boolean;
-    hasEquippedKitchen: boolean; // Renamed from hasCookware
-    hasPoles: boolean;
-    hasDisabledAccess: boolean;
+    hasTents?: boolean;
+    hasRefectory?: boolean;
+    hasRoverService?: boolean;
+    hasChurch?: boolean;
+    hasGreenSpace?: boolean;
+    hasEquippedKitchen?: boolean; // Renamed from hasCookware
+    hasPoles?: boolean;
+    hasDisabledAccess?: boolean;
     hasHeating?: boolean; // Presenza impianto riscaldamento
     hasWaterPoints?: boolean; // Presenza fontanelle e/o punti d'acqua sul posto
     truckDistance?: string; // Distanza punto scarico camion/furgone dalla struttura o campo
+
+    // Client/Search annotation (read-only derived from server/search evaluation)
+    matchStatus?: 'confirmed' | 'candidate';
+    candidateReasons?: string[];
 
     // Attenzioni (Precautions)
     hasPastures?: boolean;
@@ -365,20 +371,6 @@ export interface EventoAttrezzoRelation {
 }
 
 export type BrancaType = 'L/C' | 'E/G' | 'R/S' | 'Gruppo' | 'CoCa';
-
-export interface BilancioMovimento {
-    id: string;
-    groupId: string;
-    titolo: string;
-    importo: number;
-    tipo: 'entrata' | 'uscita';
-    branca: BrancaType;
-    categoria?: string;
-    data: string; // YYYY-MM-DD
-    note?: string;
-    createdBy?: string;
-    createdAt?: string;
-}
 
 export interface ListaAttesa {
     id: string;

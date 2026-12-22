@@ -200,7 +200,7 @@ export default function AkelaAssistant() {
         if (path === '/calendario') return 'Calendario Eventi';
         if (path === '/lista-attesa') return 'Lista d\'Attesa';
         if (path === '/inventario') return 'Inventario';
-        if (path === '/bilancio') return 'Bilancio';
+        if (path === '/cambusa') return 'Cambusa';
         if (path === '/guide') return 'Guida dell\'App';
         if (path === '/leaderboard') return 'Classifica & Badge';
         if (path === '/') return 'Luoghi & Strutture';
@@ -442,16 +442,15 @@ export default function AkelaAssistant() {
             };
         }
 
-        // 10. Bilancio / Cassa
+        // 10. Cambusa (Menu e spesa)
         if (
-            has(['bilanc', 'cass', 'sold', 'movim', 'spes', 'entrat', 'patrim']) || 
-            hasAll(['quanti', 'sold']) || 
-            hasAll(['rendicont', 'finanz'])
+            has(['cambus', 'menu', 'spesa', 'pasto', 'pasti', 'ricett', 'cucin', 'allerg', 'gavett']) || 
+            hasAll(['lista', 'spesa'])
         ) {
             return {
-                intent: 'bilancio',
-                reply: 'Passiamo alla cassa del gruppo! Ti porto alla pagina del bilancio, dove potrai registrare entrate, uscite, quote delle attività e monitorare lo stato economico del gruppo scout. 💰',
-                path: '/bilancio'
+                intent: 'cambusa',
+                reply: 'Passiamo alla Cambusa! Ti porto nella sezione dedicata a menu, porzioni, esigenze alimentari e lista della spesa per uscite, campi e route. 🍲',
+                path: '/cambusa'
             };
         }
 
@@ -533,7 +532,7 @@ export default function AkelaAssistant() {
         // Fallback with pragmatic in-app navigation guidance
         return {
             intent: 'fallback',
-            reply: `🐺 Non ho trovato un riferimento esatto per questa ricerca nella traccia, ma posso guidarti passo passo in qualsiasi sezione dell'app!\n\nEcco le piste principali che posso aprirti subito:\n• 📝 **Verbali Co.Ca.** — Riunioni, presenze e archivio firmato\n• 📅 **Calendario** — Uscite, eventi associativi e sync .ics\n• 💰 **Bilancio** — Cassa generale di gruppo e casse di branca\n• 📍 **Luoghi** — Ricerca basi scout e strutture per campi\n• 🎒 **Inventario** — Attrezzature, tende e magazzino\n• 📋 **Lista d'Attesa** — Nuove iscrizioni e passaggi\n• ❓ **Guida** — Regolamento e funzionamento dell'app\n\nPuoi cliccare sui sentieri rapidi qui sotto o scrivermi dove vuoi andare! 🐾`
+            reply: `🐺 Non ho trovato un riferimento esatto per questa ricerca nella traccia, ma posso guidarti passo passo in qualsiasi sezione dell'app!\n\nEcco le piste principali che posso aprirti subito:\n• 📝 **Verbali Co.Ca.** — Riunioni, presenze e archivio firmato\n• 📅 **Calendario** — Uscite, eventi associativi e sync .ics\n• 🍲 **Cambusa** — Menu e spesa per uscite, campi e route\n• 📍 **Luoghi** — Ricerca basi scout e strutture per campi\n• 🎒 **Inventario** — Attrezzature, tende e magazzino\n• 📋 **Lista d'Attesa** — Nuove iscrizioni e passaggi\n• ❓ **Guida** — Regolamento e funzionamento dell'app\n\nPuoi cliccare sui sentieri rapidi qui sotto o scrivermi dove vuoi andare! 🐾`
         };
     };
 
@@ -774,10 +773,10 @@ export default function AkelaAssistant() {
                 targetPath = '/calendario';
                 targetLabel = 'Calendario Eventi';
                 break;
-            case 'bilancio':
-                replyText = '💰 **SENTIERO CASSA & BILANCIO**: Visualizza la Cassa Generale di Gruppo e i saldi delle singole branche (L/C, E/G, R/S, CoCa) con entrate e uscite!';
-                targetPath = '/bilancio';
-                targetLabel = 'Patrimonio e Bilancio';
+            case 'cambusa':
+                replyText = '🍲 **SENTIERO CAMBUSA**: Progetta menu, porzioni, lotti per esigenze alimentari e lista della spesa divisa per reparti per L/C, E/G e R/S!';
+                targetPath = '/cambusa';
+                targetLabel = 'Cambusa';
                 break;
             case 'inventario':
                 replyText = '🎒 **SENTIERO INVENTARIO**: Gestisci le tende di reparto, gli attrezzi, le cucine e il materiale del magazzino di gruppo!';
@@ -826,75 +825,46 @@ export default function AkelaAssistant() {
         }, 500);
     };
 
-    if (!isAkelaFeatureEnabled() || isSmartwatch || isEditorPage) return null;
+    if (!isAkelaFeatureEnabled() || isSmartwatch || isEditorPage || !isOpen) return null;
 
     return (
         <>
-            {/* Floating Action Button (FAB) - Pill Human-Crafted con etichetta chiara */}
-            <button
-                onClick={() => setIsOpen(!isOpen)}
-                className={cn(
-                    "fixed z-[60] flex items-center justify-center cursor-pointer transition-all duration-200 select-none outline-none shadow-xl border-2 active:scale-95",
-                    "bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-3 md:right-6",
-                    isOpen 
-                        ? "bg-red-600 hover:bg-red-700 text-white w-12 h-12 md:w-auto md:px-4 md:py-2.5 rounded-full border-white dark:border-gray-800 rotate-90" 
-                        : "bg-white dark:bg-gray-800 border-scout-green/40 dark:border-emerald-500/40 text-scout-green-dark dark:text-emerald-300 w-12 h-12 md:w-auto md:px-3.5 md:py-2.5 rounded-full hover:shadow-2xl hover:border-scout-green"
-                )}
-                title={isOpen ? "Chiudi Akela" : "Chiedi ad Akela - Assistente AI"}
-            >
-                {isOpen ? (
-                    <X size={20} />
-                ) : (
-                    <>
-                        <div className="relative flex items-center justify-center shrink-0">
-                            <span className="text-2xl leading-none">🐺</span>
-                            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-yellow-400 rounded-full border-2 border-white dark:border-gray-800 animate-ping" />
-                            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-yellow-400 rounded-full border-2 border-white dark:border-gray-800" />
-                        </div>
-                        <span className="text-xs font-black tracking-tight pr-1 hidden md:inline">
-                            Chiedi ad Akela
-                        </span>
-                        <span className="text-[9px] bg-yellow-400 text-gray-900 font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider hidden sm:inline">
-                            AI
-                        </span>
-                    </>
-                )}
-            </button>
-
-            {/* Chat Drawer */}
-            {isOpen && (
-                <>
                     {/* Background Overlay for mobile */}
-                    <div className="fixed inset-0 bg-black/20 backdrop-blur-xs z-50 md:hidden" onClick={() => setIsOpen(false)} />
+                    <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-[65]" onClick={() => setIsOpen(false)} />
                     
-                    <div className={cn(
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="akela-dialog-title"
+                        className={cn(
                         "fixed bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border border-gray-200/50 dark:border-gray-800/50 shadow-2xl z-[70] flex flex-col overflow-hidden transition-all duration-300 ease-out",
                         isFullscreen 
                             ? "inset-0 md:inset-4 lg:inset-8 w-auto h-auto rounded-none md:rounded-[2rem]" 
-                            : "inset-x-0 bottom-0 md:bottom-24 md:right-6 md:left-auto md:w-[380px] h-[85vh] md:h-[540px] rounded-t-[2.5rem] md:rounded-[2rem] animate-in slide-in-from-bottom duration-250"
+                            : "inset-x-0 bottom-0 md:bottom-6 md:right-6 md:left-auto md:w-[380px] h-[85vh] md:h-[540px] rounded-t-[2.5rem] md:rounded-[2rem] animate-in slide-in-from-bottom duration-250"
                     )}>
                         <div className="w-12 h-1.5 bg-gray-300 dark:bg-gray-700 rounded-full mx-auto my-2 md:hidden shrink-0" />
                         {/* Header */}
                         <div className="bg-scout-green dark:bg-scout-green-dark text-white p-3.5 md:p-4 flex flex-col gap-2 shrink-0 transition-colors duration-200">
                             <div className="flex items-center gap-3">
-                                <div className="w-9 h-9 md:w-10 md:h-10 rounded-full bg-white/15 flex items-center justify-center text-lg md:text-xl shadow-inner shrink-0">
+                                <div className="w-9 h-9 md:w-10 md:h-10 rounded-full bg-white/15 flex items-center justify-center text-lg md:text-xl shadow-inner shrink-0" aria-hidden="true">
                                     🐺
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                    <h3 className="font-extrabold text-sm md:text-base flex items-center gap-1.5 leading-tight">
+                                    <h3 id="akela-dialog-title" className="font-extrabold text-sm md:text-base flex items-center gap-1.5 leading-tight">
                                         Akela 
                                         <span className="flex items-center gap-0.5 text-[8px] md:text-[9px] bg-yellow-400 text-gray-900 px-1.5 py-0.5 rounded-full font-black uppercase tracking-wider shadow-xs">
                                             <Sparkles size={8} /> AI
                                         </span>
                                     </h3>
-                                    <p className="text-[10px] md:text-xs text-white/80 font-bold truncate">Saggio capobranco & guida</p>
+                                    <p className="text-[10px] md:text-xs text-white/90 font-bold truncate">Assistente catalogo luoghi pubblici</p>
                                 </div>
 
                                 {/* Fullscreen Toggle Button */}
                                 <button
                                     type="button"
                                     onClick={() => setIsFullscreen(!isFullscreen)}
-                                    className="p-1.5 text-white/80 hover:text-white hover:bg-white/15 rounded-full transition-all shrink-0 cursor-pointer active:scale-90"
+                                    className="p-2 text-white/90 hover:text-white hover:bg-white/15 rounded-full transition-all shrink-0 cursor-pointer active:scale-90"
+                                    aria-label={isFullscreen ? "Riduci a finestra" : "Ingrandisci a tutto schermo"}
                                     title={isFullscreen ? "Riduci a finestra" : "Ingrandisci a tutto schermo"}
                                 >
                                     {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -904,7 +874,8 @@ export default function AkelaAssistant() {
                                 <button 
                                     type="button"
                                     onClick={() => { setIsOpen(false); setIsFullscreen(false); }}
-                                    className="p-1.5 text-white/80 hover:text-white hover:bg-white/15 rounded-full transition-all shrink-0 cursor-pointer active:scale-90"
+                                    className="p-2 text-white/90 hover:text-white hover:bg-white/15 rounded-full transition-all shrink-0 cursor-pointer active:scale-90"
+                                    aria-label="Chiudi assistente Akela"
                                     title="Chiudi Akela"
                                 >
                                     <X size={18} />
@@ -966,10 +937,10 @@ export default function AkelaAssistant() {
                                 📅 Calendario
                             </button>
                             <button 
-                                onClick={() => triggerTutorialTopic('bilancio', '💰 Cassa & Bilancio')} 
+                                onClick={() => triggerTutorialTopic('cambusa', '🍲 Cambusa')} 
                                 className="px-3 py-1.5 bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 rounded-full text-xs font-bold hover:bg-amber-500/15 transition-colors cursor-pointer"
                             >
-                                💰 Cassa
+                                🍲 Cambusa
                             </button>
                             <button 
                                 onClick={() => triggerTutorialTopic('campi', '📍 Luoghi')} 
@@ -1096,8 +1067,6 @@ export default function AkelaAssistant() {
                             </div>
                         )}
                     </div>
-                </>
-            )}
         </>
     );
 }

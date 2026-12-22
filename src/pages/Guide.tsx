@@ -16,19 +16,33 @@ import {
     FileText,
     Search,
     ListOrdered,
-    ShieldCheck
+    ShieldCheck,
+    CookingPot
 } from 'lucide-react';
 import { User } from '@/types';
-import { getAllUsers } from '@/lib/data';
+import { getAllUsers, getUser, isActiveGroupMember } from '@/lib/data';
 import UserAvatar from '@/components/UserAvatar';
 import { LEVELS } from '@/lib/gamification';
 import { cn } from '@/lib/utils';
+import { Link } from 'react-router-dom';
 
 export default function Guide() {
     const [users, setUsers] = useState<User[]>([]);
+    const [isActiveMember, setIsActiveMember] = useState(false);
 
     useEffect(() => {
-        getAllUsers().then(setUsers).catch(console.error);
+        getUser()
+            .then((u) => {
+                if (isActiveGroupMember(u)) {
+                    setIsActiveMember(true);
+                    return getAllUsers().then(setUsers);
+                }
+                setIsActiveMember(false);
+                return undefined;
+            })
+            .catch(() => {
+                setIsActiveMember(false);
+            });
     }, []);
 
     const pointRules = [
@@ -54,9 +68,25 @@ export default function Guide() {
 
     return (
         <div className="space-y-8 pb-24">
-            <div className="text-center py-6">
-                <h1 className="text-3xl font-bold text-scout-green mb-2">Guida Orme</h1>
-                <p className="text-gray-500">Tutto quello che c'è da sapere per usare al meglio l'app.</p>
+            <div className="text-center py-6 space-y-2">
+                <h1 className="text-3xl font-bold text-scout-green dark:text-emerald-400">Come funziona Orme</h1>
+                <p className="text-gray-600 dark:text-gray-300 max-w-2xl mx-auto text-sm">
+                    Catalogo nazionale dei luoghi scout aperto a tutte le associazioni, affiancato da un'area riservata per la gestione interna del tuo gruppo.
+                </p>
+                <div className="pt-2 flex flex-wrap justify-center gap-3">
+                    <Link
+                        to="/"
+                        className="px-4 py-2.5 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white text-xs font-bold shadow-xs transition-all"
+                    >
+                        Vai a Trova un luogo
+                    </Link>
+                    <Link
+                        to="/add"
+                        className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 text-xs font-bold hover:border-scout-green transition-all"
+                    >
+                        Proponi un nuovo luogo
+                    </Link>
+                </div>
             </div>
 
             {/* 1. Come usare l'app */}
@@ -210,6 +240,23 @@ export default function Guide() {
                             </ul>
                         </div>
                     </div>
+                    {/* 9. Cambusa */}
+                    <div className="bg-gray-50/50 dark:bg-gray-900/50 p-5 rounded-xl border border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row gap-4 shadow-xs hover:shadow-md transition-all duration-200 md:col-span-2">
+                        <div className="bg-scout-green/10 dark:bg-emerald-950/30 text-scout-green dark:text-emerald-400 p-3 rounded-xl shrink-0 w-fit h-fit">
+                            <CookingPot size={22} />
+                        </div>
+                        <div className="space-y-2">
+                            <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm uppercase tracking-wider">Cambusa — Menu & Spesa</h3>
+                            <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">
+                                Pianifica menu, porzioni, esigenze alimentari e lista della spesa per uscite di Branco/Cerchio, campi di Reparto e route di Noviziato/Clan:
+                            </p>
+                            <ul className="text-[11px] text-gray-500 dark:text-gray-400 list-disc pl-4 space-y-1">
+                                <li>Parti direttamente da un evento del Calendario con attrezzature collegate dall'Inventario</li>
+                                <li>Gestisci intolleranze, allergie e celiachia con lotti anonimi e liste divise per reparti o tappe</li>
+                                <li>Stampa o porta sul campo le schede operative e usa le spunte anche senza rete</li>
+                            </ul>
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -235,6 +282,23 @@ export default function Guide() {
                             </div>
                         </div>
                     ))}
+                    {/* 9. Cambusa */}
+                    <div className="bg-gray-50/50 dark:bg-gray-900/50 p-5 rounded-xl border border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row gap-4 shadow-xs hover:shadow-md transition-all duration-200 md:col-span-2">
+                        <div className="bg-scout-green/10 dark:bg-emerald-950/30 text-scout-green dark:text-emerald-400 p-3 rounded-xl shrink-0 w-fit h-fit">
+                            <CookingPot size={22} />
+                        </div>
+                        <div className="space-y-2">
+                            <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm uppercase tracking-wider">Cambusa — Menu & Spesa</h3>
+                            <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">
+                                Pianifica menu, porzioni, esigenze alimentari e lista della spesa per uscite di Branco/Cerchio, campi di Reparto e route di Noviziato/Clan:
+                            </p>
+                            <ul className="text-[11px] text-gray-500 dark:text-gray-400 list-disc pl-4 space-y-1">
+                                <li>Parti direttamente da un evento del Calendario con attrezzature collegate dall'Inventario</li>
+                                <li>Gestisci intolleranze, allergie e celiachia con lotti anonimi e liste divise per reparti o tappe</li>
+                                <li>Stampa o porta sul campo le schede operative e usa le spunte anche senza rete</li>
+                            </ul>
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -254,6 +318,23 @@ export default function Guide() {
                             <span className="font-bold text-scout-green dark:text-emerald-500">+{rule.points} pt</span>
                         </div>
                     ))}
+                    {/* 9. Cambusa */}
+                    <div className="bg-gray-50/50 dark:bg-gray-900/50 p-5 rounded-xl border border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row gap-4 shadow-xs hover:shadow-md transition-all duration-200 md:col-span-2">
+                        <div className="bg-scout-green/10 dark:bg-emerald-950/30 text-scout-green dark:text-emerald-400 p-3 rounded-xl shrink-0 w-fit h-fit">
+                            <CookingPot size={22} />
+                        </div>
+                        <div className="space-y-2">
+                            <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm uppercase tracking-wider">Cambusa — Menu & Spesa</h3>
+                            <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">
+                                Pianifica menu, porzioni, esigenze alimentari e lista della spesa per uscite di Branco/Cerchio, campi di Reparto e route di Noviziato/Clan:
+                            </p>
+                            <ul className="text-[11px] text-gray-500 dark:text-gray-400 list-disc pl-4 space-y-1">
+                                <li>Parti direttamente da un evento del Calendario con attrezzature collegate dall'Inventario</li>
+                                <li>Gestisci intolleranze, allergie e celiachia con lotti anonimi e liste divise per reparti o tappe</li>
+                                <li>Stampa o porta sul campo le schede operative e usa le spunte anche senza rete</li>
+                            </ul>
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -274,6 +355,23 @@ export default function Guide() {
                             </div>
                         </div>
                     ))}
+                    {/* 9. Cambusa */}
+                    <div className="bg-gray-50/50 dark:bg-gray-900/50 p-5 rounded-xl border border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row gap-4 shadow-xs hover:shadow-md transition-all duration-200 md:col-span-2">
+                        <div className="bg-scout-green/10 dark:bg-emerald-950/30 text-scout-green dark:text-emerald-400 p-3 rounded-xl shrink-0 w-fit h-fit">
+                            <CookingPot size={22} />
+                        </div>
+                        <div className="space-y-2">
+                            <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm uppercase tracking-wider">Cambusa — Menu & Spesa</h3>
+                            <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">
+                                Pianifica menu, porzioni, esigenze alimentari e lista della spesa per uscite di Branco/Cerchio, campi di Reparto e route di Noviziato/Clan:
+                            </p>
+                            <ul className="text-[11px] text-gray-500 dark:text-gray-400 list-disc pl-4 space-y-1">
+                                <li>Parti direttamente da un evento del Calendario con attrezzature collegate dall'Inventario</li>
+                                <li>Gestisci intolleranze, allergie e celiachia con lotti anonimi e liste divise per reparti o tappe</li>
+                                <li>Stampa o porta sul campo le schede operative e usa le spunte anche senza rete</li>
+                            </ul>
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -337,7 +435,7 @@ export default function Guide() {
                             <li><strong>Contatti e strutture difficili da reperire:</strong> I recapiti dei proprietari dei terreni o dei custodi delle case vacanza sono spesso frammentati tra vecchie chat WhatsApp, quaderni personali o file Drive dimenticati, rendendo ostica la prenotazione.</li>
                             <li><strong>Monitoraggio nuove iscrizioni:</strong> Le richieste di inserimento dei bambini e ragazzi rischiano di andare perse su fogli cartacei o file Word sparsi nei computer dei singoli capi, ostacolando una corretta gestione della lista d'attesa.</li>
                             <li><strong>Storico dei luoghi non tracciato:</strong> Senza una memoria storica, è difficile sapere dove le branche sono state negli anni passati, con il rischio di ripetere la stessa meta per due anni consecutivi o perdere i feedback preziosi di chi ci è già stato.</li>
-                            <li><strong>Gestione del bilancio e dei preventivi:</strong> Calcolare i costi dei trasporti stradali, confrontare preventivi e stimare le quote a persona per i ragazzi senza uno strumento dedicato genera incertezza ed errori di bilancio.</li>
+                            <li><strong>Gestione della cambusa e dei preventivi:</strong> Calcolare i costi dei trasporti stradali, pianificare la spesa alimentare e stimare le quote a persona per i ragazzi senza uno strumento dedicato genera incertezza ed errori organizzativi.</li>
                         </ul>
                     </div>
 
@@ -358,21 +456,42 @@ export default function Guide() {
                             Per favorire la collaborazione immediata ed evitare colli di bottiglia decisionali, ogni capo può inserire o modificare i dati in modo diretto e istantaneo. La trasparenza è però garantita dal <strong>registro storico delle modifiche</strong>: ogni variazione viene tracciata indicando l'autore, la data e i dettagli modificati, responsabilizzando ognuno a mantenere le informazioni aggiornate e veritiere.
                         </p>
                         
-                        <h4 className="font-bold text-scout-green-dark dark:text-emerald-500 mb-3 mt-6 border-t border-gray-100 dark:border-gray-700 pt-4 text-sm">Hanno accesso all'app:</h4>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                            {users.length === 0 ? (
-                                <p className="text-gray-400 text-xs col-span-full">Nessun utente registrato.</p>
-                            ) : (
-                                users.map(user => (
-                                    <div key={user.id} className="flex items-center gap-3 bg-gray-50 dark:bg-gray-900 p-2 rounded-xl border border-gray-100 dark:border-gray-700">
-                                        <UserAvatar user={user} size="sm" />
-                                        <div>
-                                            <p className="font-bold text-gray-900 dark:text-gray-100 text-xs">{user.firstName} {user.lastName}</p>
-                                            <p className="text-[10px] text-scout-green dark:text-emerald-400 font-medium">@{user.nickname}</p>
-                                        </div>
-                                    </div>
-                                ))
-                            )}
+                        {isActiveMember && (
+                            <>
+                                <h4 className="font-bold text-scout-green-dark dark:text-emerald-400 mb-3 mt-6 border-t border-gray-100 dark:border-gray-700 pt-4 text-sm">Membri del tuo gruppo su Orme:</h4>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                    {users.length === 0 ? (
+                                        <p className="text-gray-500 dark:text-gray-400 text-xs col-span-full">Nessun membro caricato.</p>
+                                    ) : (
+                                        users.map(user => (
+                                            <div key={user.id} className="flex items-center gap-3 bg-gray-50 dark:bg-gray-900 p-2 rounded-xl border border-gray-100 dark:border-gray-700">
+                                                <UserAvatar user={user} size="sm" />
+                                                <div>
+                                                    <p className="font-bold text-gray-900 dark:text-gray-100 text-xs">{user.firstName} {user.lastName}</p>
+                                                    <p className="text-[10px] text-scout-green dark:text-emerald-400 font-medium">@{user.nickname}</p>
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </>
+                        )}
+                    </div>
+                    {/* 9. Cambusa */}
+                    <div className="bg-gray-50/50 dark:bg-gray-900/50 p-5 rounded-xl border border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row gap-4 shadow-xs hover:shadow-md transition-all duration-200 md:col-span-2">
+                        <div className="bg-scout-green/10 dark:bg-emerald-950/30 text-scout-green dark:text-emerald-400 p-3 rounded-xl shrink-0 w-fit h-fit">
+                            <CookingPot size={22} />
+                        </div>
+                        <div className="space-y-2">
+                            <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm uppercase tracking-wider">Cambusa — Menu & Spesa</h3>
+                            <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">
+                                Pianifica menu, porzioni, esigenze alimentari e lista della spesa per uscite di Branco/Cerchio, campi di Reparto e route di Noviziato/Clan:
+                            </p>
+                            <ul className="text-[11px] text-gray-500 dark:text-gray-400 list-disc pl-4 space-y-1">
+                                <li>Parti direttamente da un evento del Calendario con attrezzature collegate dall'Inventario</li>
+                                <li>Gestisci intolleranze, allergie e celiachia con lotti anonimi e liste divise per reparti o tappe</li>
+                                <li>Stampa o porta sul campo le schede operative e usa le spunte anche senza rete</li>
+                            </ul>
                         </div>
                     </div>
                 </div>

@@ -590,7 +590,7 @@ export default function Settings() {
                                         Nessun Gruppo Scout associato al tuo profilo
                                     </p>
                                     <p className="text-xs text-gray-400 max-w-sm mx-auto">
-                                        Seleziona la tua Regione, Zona e Gruppo AGESCI per accedere a verbali, bilancio e attività di Comunità Capi.
+                                        Seleziona la tua Regione, Zona e Gruppo AGESCI per accedere a verbali, cambusa e attività di Comunità Capi.
                                     </p>
                                     <button
                                         type="button"

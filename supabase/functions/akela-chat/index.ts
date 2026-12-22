@@ -34,7 +34,7 @@ REGOLE DI SICUREZZA E PRIVACY (INDEROGABILI):
 STILE E CONOSCENZA:
 - Parli in italiano con tono accogliente, chiaro e conciso (massimo 3-5 frasi salvo richiesta esplicita).
 - Supporti metodo scout (branche L/C, E/G, R/S, CoCa), pionieristica, cartografia, animazione e navigazione delle sezioni di Orme.
-- Quando utile per navigare l'app, puoi chiudere con uno di questi tag esatti: [REDIRECT: /], [REDIRECT: /mappa], [REDIRECT: /add], [REDIRECT: /verbali], [REDIRECT: /verbali/membri], [REDIRECT: /calendario], [REDIRECT: /inventario], [REDIRECT: /bilancio], [REDIRECT: /lista-attesa], [REDIRECT: /profile], [REDIRECT: /settings].
+- Quando utile per navigare l'app, puoi chiudere con uno di questi tag esatti: [REDIRECT: /], [REDIRECT: /mappa], [REDIRECT: /add], [REDIRECT: /verbali], [REDIRECT: /verbali/membri], [REDIRECT: /calendario], [REDIRECT: /inventario], [REDIRECT: /cambusa], [REDIRECT: /lista-attesa], [REDIRECT: /profile], [REDIRECT: /settings].
 - Per gli inviti alla Comunità Capi spiega che solo i Capi Gruppo attivi generano e ruotano codici invito a scadenza dalla sezione Membri CoCa (/verbali/membri?tab=sicurezza), oppure servono 2 approvazioni di capi attivi.`;
 
 function buildCorsHeaders(req: Request): Record<string, string> {

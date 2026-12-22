@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Plus, ChevronLeft, ChevronRight, Calendar, CalendarDays, CalendarRange, X, Pencil, Trash2, Save, MapPin, Clock, Download, Upload, RotateCw } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, ChevronLeft, ChevronRight, Calendar, CalendarDays, CalendarRange, X, Pencil, Trash2, Save, MapPin, Clock, Download, Upload, RotateCw, CookingPot } from 'lucide-react';
 import { getEventi, saveEvento, deleteEvento, EventoCalendario, getColorByBranca, BRANCA_COLORS } from '@/lib/calendario';
 import { exportSingleEventoIcs } from '@/lib/ical';
 import ExportCalendarModal from '@/components/Calendar/ExportCalendarModal';
@@ -9,6 +10,7 @@ import RichTextEditor from '@/components/RichTextEditor';
 import { addPointsWithStats, addPoints } from '@/lib/gamification';
 import { getInventarioAttrezzi, getAttrezziForEvento, saveAttrezzoForEvento, removeAttrezzoFromEvento, toggleCheckedOutAttrezzoEvento, toggleCheckedInAttrezzoEvento } from '@/lib/inventario';
 import { InventarioAttrezzo, EventoAttrezzoRelation } from '@/types';
+import { getLinkedCambusaPlansForEvento, LinkedCambusaPlanSummary } from '@/lib/cambusa/eventLink';
 
 type ViewMode = 'anno' | 'mese' | 'giorno';
 
@@ -43,10 +45,12 @@ interface EventFormProps {
     onDelete?: () => Promise<void>;
 }
 function EventForm({ initial, onSave, onCancel, onDelete }: EventFormProps) {
-    const [form, setForm] = useState<Partial<EventoCalendario>>({
+    const navigate = useNavigate();
+    const initialSnapshot = useMemo<Partial<EventoCalendario>>(() => ({
         titolo: '', dataInizio: dateYMD(new Date()), branca: 'CoCa', colore: BRANCA_COLORS['CoCa'], sorgente: 'manuale',
         ...initial,
-    });
+    }), [initial]);
+    const [form, setForm] = useState<Partial<EventoCalendario>>(initialSnapshot);
     const [saving, setSaving] = useState(false);
 
     // Inventory Calendar Integration states
@@ -55,13 +59,43 @@ function EventForm({ initial, onSave, onCancel, onDelete }: EventFormProps) {
     const [showAddToolSelector, setShowAddToolSelector] = useState(false);
     const [selectedToolId, setSelectedToolId] = useState('');
     const [selectedToolQty, setSelectedToolQty] = useState(1);
+    const [linkedCambusaPlans, setLinkedCambusaPlans] = useState<LinkedCambusaPlanSummary[]>([]);
+    const [showUnsavedCambusaPrompt, setShowUnsavedCambusaPrompt] = useState(false);
+
+    const isDirty = useMemo(() => {
+        const fields: (keyof EventoCalendario)[] = ['titolo', 'dataInizio', 'dataFine', 'oraInizio', 'oraFine', 'luogo', 'branca', 'colore', 'note'];
+        return fields.some((k) => (form[k] || '') !== (initialSnapshot[k] || ''));
+    }, [form, initialSnapshot]);
 
     useEffect(() => {
         if (initial?.id) {
             getAttrezziForEvento(initial.id).then(setLinkedTools);
             getInventarioAttrezzi().then(setAllTools);
+            getLinkedCambusaPlansForEvento(initial.id).then(setLinkedCambusaPlans);
         }
     }, [initial?.id]);
+
+    const goToCambusaFromEvent = () => {
+        if (!initial?.id) return;
+        if (linkedCambusaPlans.length === 1) {
+            const target = linkedCambusaPlans[0];
+            const view = target.stato === 'in_spesa' ? 'spesa' : target.stato === 'in_campo' ? 'campo' : 'menu';
+            navigate(`/cambusa/${target.id}/${view}`);
+        } else if (linkedCambusaPlans.length > 1) {
+            navigate(`/cambusa?eventoId=${encodeURIComponent(initial.id)}`);
+        } else {
+            navigate(`/cambusa/nuova?eventoId=${encodeURIComponent(initial.id)}`);
+        }
+    };
+
+    const handleCambusaClick = () => {
+        if (!initial?.id) return;
+        if (isDirty) {
+            setShowUnsavedCambusaPrompt(true);
+            return;
+        }
+        goToCambusaFromEvent();
+    };
 
     const handleAddTool = async () => {
         if (!selectedToolId || !initial?.id) return;
@@ -106,7 +140,7 @@ function EventForm({ initial, onSave, onCancel, onDelete }: EventFormProps) {
     };
 
     return (
-        <div className="fixed inset-0 bg-black/60 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onCancel}>
+        <div className="fixed inset-0 bg-black/60 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label={initial?.id ? 'Modifica Evento' : 'Nuovo Evento'} onClick={onCancel}>
             <div className="bg-white dark:bg-gray-800 w-full sm:rounded-2xl sm:max-w-md p-6 space-y-4 max-h-[90vh] overflow-y-auto rounded-t-2xl" onClick={e => e.stopPropagation()}>
                 <div className="flex justify-between items-center">
                     <h2 className="text-lg font-bold text-gray-900 dark:text-white">{initial?.id ? 'Modifica Evento' : 'Nuovo Evento'}</h2>
@@ -289,6 +323,60 @@ function EventForm({ initial, onSave, onCancel, onDelete }: EventFormProps) {
                         </div>
                     )}
                 </div>
+
+                {initial?.id && (
+                    <div className="border-t border-gray-100 dark:border-gray-700 pt-3 space-y-2">
+                        <button
+                            type="button"
+                            onClick={handleCambusaClick}
+                            className="w-full min-h-[44px] py-2.5 px-4 bg-scout-green/10 hover:bg-scout-green/15 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-scout-green-dark dark:text-emerald-300 border border-scout-green/30 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        >
+                            <CookingPot size={17} aria-hidden="true" />
+                            <span>
+                                {linkedCambusaPlans.length > 0 ? 'Apri cambusa' : 'Prepara la cambusa'}
+                            </span>
+                        </button>
+                        {showUnsavedCambusaPrompt && (
+                            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-2 text-xs">
+                                <p className="font-bold text-amber-900 dark:text-amber-200">
+                                    Hai modifiche non salvate all&apos;evento. Vuoi salvarle prima di aprire la cambusa?
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={!form.titolo || !form.dataInizio || saving}
+                                        onClick={async () => {
+                                            setSaving(true);
+                                            await onSave(form);
+                                            setSaving(false);
+                                            goToCambusaFromEvent();
+                                        }}
+                                        className="px-3 py-1.5 rounded-lg bg-scout-green text-white font-bold cursor-pointer disabled:opacity-40"
+                                    >
+                                        Salva e apri cambusa
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setShowUnsavedCambusaPrompt(false);
+                                            goToCambusaFromEvent();
+                                        }}
+                                        className="px-3 py-1.5 rounded-lg bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 font-semibold cursor-pointer"
+                                    >
+                                        Apri senza salvare
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowUnsavedCambusaPrompt(false)}
+                                        className="px-3 py-1.5 rounded-lg text-gray-600 dark:text-gray-400 font-semibold cursor-pointer"
+                                    >
+                                        Resta qui
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 <div className="flex gap-2 pt-2">
                     {initial?.id && (

@@ -1,158 +1,169 @@
-import { useEffect, useState, useMemo } from 'react';
-import { 
-    Search, Plus, X, Check, Clock, Tent, BedDouble, 
-    Bus, MapPin, List, Map as MapIcon, SlidersHorizontal, 
-    Home as HomeIcon, ChevronRight, Droplets, Flame, Utensils, 
-    Trees, Accessibility, ShieldCheck, WifiOff, AlertTriangle, RefreshCw
+import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import {
+    Search,
+    X,
+    Check,
+    Clock,
+    Tent,
+    BedDouble,
+    MapPin,
+    List,
+    Map as MapIcon,
+    SlidersHorizontal,
+    Home as HomeIcon,
+    Droplets,
+    Flame,
+    Utensils,
+    Trees,
+    Accessibility,
+    ShieldCheck,
+    WifiOff,
+    AlertTriangle,
+    RefreshCw,
+    ChevronLeft,
+    ChevronRight,
+    HelpCircle,
+    Download,
 } from 'lucide-react';
-import { getLocations, getUser, getUserLocationViews, getAllUsers, isActiveGroupMember } from '@/lib/data';
+import {
+    getLocations,
+    searchLocationsCatalog,
+    getLocationsMapPins,
+    getUser,
+    getUserLocationViews,
+    getAllUsers,
+    isActiveGroupMember,
+    NetworkLoadError,
+    OfflineNoCacheError,
+} from '@/lib/data';
 import { Location, User as UserType } from '@/types';
 import LocationCard from '@/components/LocationCard';
 import InteractiveMap from '@/components/InteractiveMap';
-import TransportModal from '@/components/TransportModal';
-import { Link } from 'react-router-dom';
-import { cn, getStalenessInfo } from '@/lib/utils';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { cn } from '@/lib/utils';
 import { addPointsWithStats } from '@/lib/gamification';
-import { ITALIAN_PROVINCIAL_DATA, ITALIAN_REGIONS, PROVINCE_TO_CODE, ALL_ITALIAN_PROVINCES } from '@/lib/constants';
-import { isOnline as checkOnline } from '@/lib/offline';
-
-const BRANCH_ACTIVITIES: Record<string, string[]> = {
-    'L/C': ['Caccia giungla', 'Caccia primaverile', 'Caccia di Accettazione', 'Caccia invernale', 'Vacanze di Branco'],
-    'E/G': ['Campo invernale', 'Campo primaverile', 'San Giorgio', 'Campo estivo'],
-    'R/S': ['Route invernale', 'Route primaverile', 'Route estiva'],
-    'Co.Ca.': ['Pernotto comunità capi'],
-    'Gruppo': ['Uscita di apertura', 'Campo di gruppo']
-};
+import { ITALIAN_PROVINCIAL_DATA, ITALIAN_REGIONS } from '@/lib/constants';
+import { isOnline as checkOnline, getCachedData } from '@/lib/offline';
+import {
+    BRANCH_ACTIVITIES,
+    DEFAULT_PAGE_SIZE,
+    OvernightMode,
+    PaginatedSearchResponse,
+    SearchFilterState,
+    createDefaultSearchFilterState,
+    deduplicateProvinces,
+    formatProvinceLabel,
+    getProvinceCode,
+    normalizeSearchText,
+    parseSearchFiltersFromUrl,
+    serializeSearchFiltersToUrl,
+    textMatchesQuery,
+} from '@/lib/locationSearch';
 
 const STALENESS_LEVELS = [
-    { level: 0, color: 'bg-green-500', label: 'Recente (<1a)' },
-    { level: 1, color: 'bg-yellow-500', label: 'Da verif. (1-2a)' },
-    { level: 2, color: 'bg-orange-500', label: 'Incerto (2-3a)' },
-    { level: 3, color: 'bg-red-500', label: 'Datato (>3a)' }
+    { level: 0, color: 'bg-green-600', label: 'Recente (<1 anno)' },
+    { level: 1, color: 'bg-yellow-500', label: 'Da verificare (1–2 anni)' },
+    { level: 2, color: 'bg-orange-500', label: 'Incerto (2–3 anni)' },
+    { level: 3, color: 'bg-red-600', label: 'Datato (>3 anni)' },
 ];
 
 interface HomeProps {
     defaultView?: 'list' | 'map';
 }
 
-interface StoredLocationFilters {
-    searchTerm?: string;
-    viewMode?: 'list' | 'map';
-    selectedBranches?: string[];
-    selectedRegions?: string[];
-    selectedProvinces?: string[];
-    participants?: number | null;
-    hasTents?: boolean;
-    hasBeds?: boolean;
-    minBeds?: number | null;
-    hasAccantonamento?: boolean;
-    minAccantonamento?: number | null;
-    hasEquippedKitchen?: boolean;
-    hasGreenSpace?: boolean;
-    hasWaterPoints?: boolean;
-    hasHeating?: boolean;
-    hasDisabledAccess?: boolean;
-    hasPoles?: boolean;
-    selectedActivities?: string[];
-    selectedStaleness?: number[];
-}
+type FilterModalTab = 'services' | 'needs' | 'geography' | 'activities' | 'staleness';
 
-const getInitialFilters = (): StoredLocationFilters => {
+function readStoredSessionFilters(): Partial<SearchFilterState> | null {
     try {
         const raw = sessionStorage.getItem('orme_location_filters');
         if (raw) return JSON.parse(raw);
-    } catch (e) {
-        console.error("Errore lettura filtri da sessionStorage:", e);
+    } catch {
+        // ignore storage errors
     }
-    return {};
-};
+    return null;
+}
 
-type FilterModalTab = 'geography' | 'needs' | 'services' | 'activities' | 'staleness';
+function resolveInitialSearchState(searchString: string, defaultView?: 'list' | 'map'): SearchFilterState {
+    const base = createDefaultSearchFilterState(defaultView || 'list');
+    const fromUrl = parseSearchFiltersFromUrl(searchString, defaultView || 'list');
+    if (fromUrl) {
+        return { ...base, ...fromUrl };
+    }
+    const fromSession = readStoredSessionFilters();
+    if (fromSession) {
+        return {
+            ...base,
+            ...fromSession,
+            viewMode: defaultView || fromSession.viewMode || 'list',
+            page: Math.max(1, Number(fromSession.page) || 1),
+            pageSize: DEFAULT_PAGE_SIZE,
+        };
+    }
+    return base;
+}
 
 export default function Home({ defaultView }: HomeProps) {
-    const [locations, setLocations] = useState<Location[]>([]);
-    const [isLoadingLocations, setIsLoadingLocations] = useState(true);
+    const routerLocation = useLocation();
+    const navigate = useNavigate();
+
+    // Stato filtri applicati (persistito in URL non sensibile + sessionStorage)
+    const [applied, setApplied] = useState<SearchFilterState>(() =>
+        resolveInitialSearchState(routerLocation.search, defaultView)
+    );
+
+    // Controlli inline controllati per input immediato
+    const [rawSearchTerm, setRawSearchTerm] = useState<string>(() => applied.searchTerm);
+    const [rawParticipants, setRawParticipants] = useState<string>(() =>
+        applied.participants && applied.participants > 0 ? String(applied.participants) : ''
+    );
+
+    // Risultati lato server / cache pubblica
+    const [searchResult, setSearchResult] = useState<PaginatedSearchResponse<Location> | null>(null);
+    const [mapPinsResult, setMapPinsResult] = useState<PaginatedSearchResponse<Location> | null>(null);
+    const [isLoading, setIsLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
-    const [initialFilters] = useState<StoredLocationFilters>(getInitialFilters);
+    const [offlineNoCache, setOfflineNoCache] = useState(false);
 
-    // Barra ricerca
-    const [rawSearchTerm, setRawSearchTerm] = useState(() => initialFilters.searchTerm || '');
-    const [debouncedSearchTerm, setDebouncedSearchTerm] = useState(() => initialFilters.searchTerm || '');
-
-    // Modalità vista (Elenco / Mappa) — preserva sessionStorage su Back da scheda
-    const [viewMode, setViewMode] = useState<'list' | 'map'>(() => defaultView || initialFilters.viewMode || 'list');
-
-    // Stato modale filtri
+    // Stati modale "Altri filtri" + bozza interna
     const [showFiltersModal, setShowFiltersModal] = useState(false);
-    const [filterModalTab, setFilterModalTab] = useState<FilterModalTab>('geography');
-
-    // Filtri applicati effettivi
-    const [selectedBranches, setSelectedBranches] = useState<string[]>(() => initialFilters.selectedBranches || []);
-    const [selectedRegions, setSelectedRegions] = useState<string[]>(() => initialFilters.selectedRegions || []);
-    const [selectedProvinces, setSelectedProvinces] = useState<string[]>(() => initialFilters.selectedProvinces || []);
-    const [participants, setParticipants] = useState<number | null>(() => initialFilters.participants ?? null);
-    const [hasTents, setHasTents] = useState(() => initialFilters.hasTents || false);
-    const [hasBeds, setHasBeds] = useState(() => initialFilters.hasBeds || false);
-    const [minBeds, setMinBeds] = useState<number | null>(() => initialFilters.minBeds ?? null);
-    const [hasAccantonamento, setHasAccantonamento] = useState(() => initialFilters.hasAccantonamento || false);
-    const [minAccantonamento, setMinAccantonamento] = useState<number | null>(() => initialFilters.minAccantonamento ?? null);
-    const [hasEquippedKitchen, setHasEquippedKitchen] = useState(() => initialFilters.hasEquippedKitchen || false);
-    const [hasGreenSpace, setHasGreenSpace] = useState(() => initialFilters.hasGreenSpace || false);
-    const [hasWaterPoints, setHasWaterPoints] = useState(() => initialFilters.hasWaterPoints || false);
-    const [hasHeating, setHasHeating] = useState(() => initialFilters.hasHeating || false);
-    const [hasDisabledAccess, setHasDisabledAccess] = useState(() => initialFilters.hasDisabledAccess || false);
-    const [hasPoles, setHasPoles] = useState(() => initialFilters.hasPoles || false);
-    const [selectedActivities, setSelectedActivities] = useState<string[]>(() => initialFilters.selectedActivities || []);
-    const [selectedStaleness, setSelectedStaleness] = useState<number[]>(() => initialFilters.selectedStaleness || []);
-
-    // Bozza locale (Draft) usata dentro il modale filtri
-    const [draftRegions, setDraftRegions] = useState<string[]>([]);
-    const [draftProvinces, setDraftProvinces] = useState<string[]>([]);
+    const [filterModalTab, setFilterModalTab] = useState<FilterModalTab>('services');
+    const [draft, setDraft] = useState<SearchFilterState>(() => applied);
     const [draftProvinceSearch, setDraftProvinceSearch] = useState('');
-    const [draftParticipants, setDraftParticipants] = useState<number | null>(null);
-    const [draftHasTents, setDraftHasTents] = useState(false);
-    const [draftHasBeds, setDraftHasBeds] = useState(false);
-    const [draftMinBeds, setDraftMinBeds] = useState<number | null>(null);
-    const [draftHasAccantonamento, setDraftHasAccantonamento] = useState(false);
-    const [draftMinAccantonamento, setDraftMinAccantonamento] = useState<number | null>(null);
-    const [draftHasEquippedKitchen, setDraftHasEquippedKitchen] = useState(false);
-    const [draftHasGreenSpace, setDraftHasGreenSpace] = useState(false);
-    const [draftHasWaterPoints, setDraftHasWaterPoints] = useState(false);
-    const [draftHasHeating, setDraftHasHeating] = useState(false);
-    const [draftHasDisabledAccess, setDraftHasDisabledAccess] = useState(false);
-    const [draftHasPoles, setDraftHasPoles] = useState(false);
-    const [draftBranches, setDraftBranches] = useState<string[]>([]);
-    const [draftActivities, setDraftActivities] = useState<string[]>([]);
-    const [draftStaleness, setDraftStaleness] = useState<number[]>([]);
+    const [draftPreviewCount, setDraftPreviewCount] = useState<number | null>(null);
 
-    // Stato utente, richieste CoCa e connettività
+    // Stato utente, richieste pendenti, offline cache opt-in
     const [currentUser, setCurrentUser] = useState<UserType | null>(null);
     const [pendingCoCaUsers, setPendingCoCaUsers] = useState<UserType[]>([]);
     const [locationViews, setLocationViews] = useState<Record<string, string>>({});
-    const [showTransportModal, setShowTransportModal] = useState(false);
     const [isOnline, setIsOnline] = useState(() => checkOnline());
+    const [savingOffline, setSavingOffline] = useState(false);
+    const [offlineSavedAt, setOfflineSavedAt] = useState<string | null>(() => {
+        try {
+            return localStorage.getItem('orme_public_cache_saved_at');
+        } catch {
+            return null;
+        }
+    });
 
-    // Debounce della ricerca testuale (300ms) senza perdere il focus del cursore
+    // Riferimenti per gestione focus e accessibilità
+    const filtersTriggerRef = useRef<HTMLButtonElement>(null);
+    const modalContainerRef = useRef<HTMLDivElement>(null);
+    const resultsSectionRef = useRef<HTMLDivElement>(null);
+    const [liveAnnouncement, setLiveAnnouncement] = useState('');
+
+    // Sincronizzazione stato da URL su navigazione Back/Forward del browser
+    const lastSerializedRef = useRef<string>(routerLocation.search);
     useEffect(() => {
-        const timer = setTimeout(() => {
-            setDebouncedSearchTerm(rawSearchTerm);
-            if (!sessionStorage.getItem('search_done') && rawSearchTerm.trim().length > 2) {
-                sessionStorage.setItem('search_done', '1');
-                const stats: any = { locationsSearched: 1 };
-                selectedBranches.forEach(branch => {
-                    if (branch === 'L/C') stats.searchesLC = (stats.searchesLC || 0) + 1;
-                    if (branch === 'E/G') stats.searchesEG = (stats.searchesEG || 0) + 1;
-                    if (branch === 'R/S') stats.searchesRS = (stats.searchesRS || 0) + 1;
-                    if (branch === 'Co.Ca.') stats.searchesCoCa = (stats.searchesCoCa || 0) + 1;
-                    if (branch === 'Gruppo') stats.searchesGruppo = (stats.searchesGruppo || 0) + 1;
-                });
-                addPointsWithStats(1, stats).catch(console.error);
-            }
-        }, 300);
-        return () => clearTimeout(timer);
-    }, [rawSearchTerm, selectedBranches]);
+        if (routerLocation.search !== lastSerializedRef.current) {
+            const parsed = resolveInitialSearchState(routerLocation.search, defaultView);
+            lastSerializedRef.current = routerLocation.search;
+            setApplied(parsed);
+            setRawSearchTerm(parsed.searchTerm);
+            setRawParticipants(parsed.participants ? String(parsed.participants) : '');
+        }
+    }, [routerLocation.search, defaultView]);
 
-    // Rilevamento stato online/offline
+    // Rilevamento connettività
     useEffect(() => {
         const handleOnline = () => setIsOnline(true);
         const handleOffline = () => setIsOnline(false);
@@ -164,124 +175,330 @@ export default function Home({ defaultView }: HomeProps) {
         };
     }, []);
 
-    // Salvataggio filtri in sessionStorage
+    // Caricamento identità utente e visite lette (solo se autenticato attivo)
     useEffect(() => {
-        const hasAnyActiveFilter = 
-            Boolean(debouncedSearchTerm.trim()) ||
-            selectedBranches.length > 0 ||
-            selectedRegions.length > 0 ||
-            selectedProvinces.length > 0 ||
-            selectedActivities.length > 0 ||
-            selectedStaleness.length > 0 ||
-            (participants !== null && participants > 0) ||
-            hasTents ||
-            hasBeds ||
-            (minBeds !== null && minBeds > 0) ||
-            hasAccantonamento ||
-            (minAccantonamento !== null && minAccantonamento > 0) ||
-            hasEquippedKitchen ||
-            hasGreenSpace ||
-            hasWaterPoints ||
-            hasHeating ||
-            hasDisabledAccess ||
-            hasPoles ||
-            viewMode !== (defaultView || 'list');
-
-        if (hasAnyActiveFilter) {
-            const dataToSave: StoredLocationFilters = {
-                searchTerm: debouncedSearchTerm,
-                viewMode,
-                selectedBranches,
-                selectedRegions,
-                selectedProvinces,
-                participants,
-                selectedActivities,
-                selectedStaleness,
-                hasTents,
-                hasBeds,
-                minBeds,
-                hasAccantonamento,
-                minAccantonamento,
-                hasEquippedKitchen,
-                hasGreenSpace,
-                hasWaterPoints,
-                hasHeating,
-                hasDisabledAccess,
-                hasPoles
-            };
-            sessionStorage.setItem('orme_location_filters', JSON.stringify(dataToSave));
-        } else {
-            sessionStorage.removeItem('orme_location_filters');
-        }
-    }, [
-        debouncedSearchTerm, viewMode, defaultView, selectedBranches, selectedRegions,
-        selectedProvinces, participants, selectedActivities, selectedStaleness,
-        hasTents, hasBeds, minBeds, hasAccantonamento, minAccantonamento,
-        hasEquippedKitchen, hasGreenSpace, hasWaterPoints, hasHeating,
-        hasDisabledAccess, hasPoles
-    ]);
-
-    // Ripristino scroll verticale
-    useEffect(() => {
-        const handleScroll = () => {
-            sessionStorage.setItem('orme_location_scroll_y', String(window.scrollY));
-        };
-        window.addEventListener('scroll', handleScroll, { passive: true });
-        return () => window.removeEventListener('scroll', handleScroll);
+        getUser()
+            .then((u) => {
+                setCurrentUser(u);
+                if (u) {
+                    getUserLocationViews().then(setLocationViews).catch(() => {});
+                }
+                if (isActiveGroupMember(u)) {
+                    getAllUsers()
+                        .then((users) => {
+                            setPendingCoCaUsers(users.filter((usr) => usr.membershipStatus === 'in_attesa'));
+                        })
+                        .catch(() => {});
+                }
+            })
+            .catch(() => {
+                setCurrentUser(null);
+            });
     }, []);
 
+    // Persistenza stato non sensibile su URL & sessionStorage
+    const hasAnyNonDefaultFilter = useCallback(
+        (s: SearchFilterState) =>
+            Boolean(s.searchTerm.trim()) ||
+            s.selectedRegions.length > 0 ||
+            s.selectedProvinces.length > 0 ||
+            (s.participants !== null && s.participants > 0) ||
+            s.overnightMode !== 'any' ||
+            s.hasTents ||
+            s.hasBeds ||
+            (s.minBeds !== null && s.minBeds > 0) ||
+            s.hasAccantonamento ||
+            (s.minAccantonamento !== null && s.minAccantonamento > 0) ||
+            s.hasEquippedKitchen ||
+            s.hasGreenSpace ||
+            s.hasWaterPoints ||
+            s.hasHeating ||
+            s.hasDisabledAccess ||
+            s.hasPoles ||
+            s.selectedBranches.length > 0 ||
+            s.selectedActivities.length > 0 ||
+            s.selectedStaleness.length > 0 ||
+            s.includeCandidates ||
+            s.page > 1 ||
+            s.viewMode !== (defaultView || 'list'),
+        [defaultView]
+    );
+
     useEffect(() => {
-        if (locations.length > 0) {
-            const savedScroll = sessionStorage.getItem('orme_location_scroll_y');
-            if (savedScroll) {
-                const y = parseInt(savedScroll, 10);
-                if (!isNaN(y) && y > 0) {
-                    setTimeout(() => {
-                        window.scrollTo({ top: y, behavior: 'instant' });
-                    }, 50);
+        const query = serializeSearchFiltersToUrl(applied, defaultView || 'list');
+        if (query !== routerLocation.search) {
+            lastSerializedRef.current = query;
+            navigate(`${routerLocation.pathname}${query}`, { replace: true });
+        }
+
+        try {
+            if (hasAnyNonDefaultFilter(applied)) {
+                sessionStorage.setItem('orme_location_filters', JSON.stringify(applied));
+            } else {
+                sessionStorage.removeItem('orme_location_filters');
+            }
+        } catch {
+            // ignore
+        }
+    }, [applied, defaultView, hasAnyNonDefaultFilter, navigate, routerLocation.pathname, routerLocation.search]);
+
+    // Debounce morbido sugli input testuali/numerici (annullabile da Invio / click "Cerca luoghi")
+    useEffect(() => {
+        const parsedNum = rawParticipants.trim() === '' ? null : parseInt(rawParticipants, 10);
+        const validNum = parsedNum && !isNaN(parsedNum) && parsedNum > 0 ? parsedNum : null;
+
+        if (rawSearchTerm === applied.searchTerm && validNum === applied.participants) return;
+
+        const timer = setTimeout(() => {
+            setApplied((prev) => ({
+                ...prev,
+                searchTerm: rawSearchTerm,
+                participants: validNum,
+                page: 1,
+            }));
+            if (!sessionStorage.getItem('search_done') && rawSearchTerm.trim().length > 2) {
+                sessionStorage.setItem('search_done', '1');
+                addPointsWithStats(1, { locationsSearched: 1 }).catch(() => {});
+            }
+        }, 280);
+        return () => clearTimeout(timer);
+    }, [rawSearchTerm, rawParticipants, applied.searchTerm, applied.participants]);
+
+    // Esecuzione query lato server per Elenco o Mappa
+    const fetchActiveView = useCallback(
+        async (stateToFetch: SearchFilterState) => {
+            setIsLoading(true);
+            setLoadError(null);
+            setOfflineNoCache(false);
+
+            try {
+                if (stateToFetch.viewMode === 'map') {
+                    const pinsRes = await getLocationsMapPins(stateToFetch);
+                    setMapPinsResult(pinsRes);
+                    setLiveAnnouncement(
+                        `Mappa aggiornata: ${pinsRes.mappedVerifiedCount} pin verificati su ${pinsRes.totalCount} risultati.`
+                    );
+                } else {
+                    const listRes = await searchLocationsCatalog(stateToFetch);
+                    setSearchResult(listRes);
+                    if (listRes.totalCount === 0) {
+                        setLiveAnnouncement('Nessun luogo trovato con i criteri selezionati.');
+                    } else {
+                        setLiveAnnouncement(
+                            `Trovati ${listRes.totalCount} luoghi. Pagina ${listRes.page} di ${Math.max(
+                                1,
+                                Math.ceil(listRes.totalCount / listRes.pageSize)
+                            )}.`
+                        );
+                    }
+                }
+            } catch (err) {
+                if (err instanceof OfflineNoCacheError) {
+                    setOfflineNoCache(true);
+                    setLiveAnnouncement('Sei offline e non ci sono dati salvati sul dispositivo.');
+                } else if (err instanceof NetworkLoadError) {
+                    setLoadError(err.message);
+                    setLiveAnnouncement('Errore di caricamento dal server. Riprova.');
+                } else {
+                    setLoadError('Impossibile contattare il catalogo dei luoghi. Verifica la connessione e riprova.');
+                    setLiveAnnouncement('Errore di caricamento dal server. Riprova.');
+                }
+            } finally {
+                setIsLoading(false);
+            }
+        },
+        []
+    );
+
+    useEffect(() => {
+        fetchActiveView(applied);
+    }, [applied, fetchActiveView, isOnline]);
+
+    // Anteprima conteggio dinamico inside modal "Altri filtri"
+    useEffect(() => {
+        if (!showFiltersModal) return;
+        let cancelled = false;
+        const timer = setTimeout(() => {
+            searchLocationsCatalog({ ...draft, page: 1, pageSize: 1 })
+                .then((res) => {
+                    if (!cancelled) setDraftPreviewCount(res.totalCount);
+                })
+                .catch(() => {
+                    if (!cancelled) setDraftPreviewCount(null);
+                });
+        }, 120);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [showFiltersModal, draft]);
+
+    // Submit esplicito del form principale ("Cerca luoghi" o Invio)
+    const handleSearchSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        const parsedNum = rawParticipants.trim() === '' ? null : parseInt(rawParticipants, 10);
+        const validNum = parsedNum && !isNaN(parsedNum) && parsedNum > 0 ? parsedNum : null;
+        setApplied((prev) => ({
+            ...prev,
+            searchTerm: rawSearchTerm,
+            participants: validNum,
+            page: 1,
+        }));
+    };
+
+    const handleOvernightSelectChange = (mode: OvernightMode) => {
+        setApplied((prev) => ({
+            ...prev,
+            overnightMode: mode,
+            hasBeds: mode === 'beds',
+            hasAccantonamento: mode === 'accantonamento',
+            hasTents: mode === 'tents',
+            minBeds: mode === 'beds' ? prev.minBeds : null,
+            minAccantonamento: mode === 'accantonamento' ? prev.minAccantonamento : null,
+            page: 1,
+        }));
+    };
+
+    const handleInlineRegionChange = (region: string) => {
+        setApplied((prev) => {
+            const nextRegions = region ? [region] : [];
+            const allowedProvSet = new Set(
+                nextRegions.flatMap((r) => (ITALIAN_PROVINCIAL_DATA[r] || []).map((p) => normalizeSearchText(p)))
+            );
+            const nextProvs =
+                nextRegions.length > 0
+                    ? prev.selectedProvinces.filter((p) => allowedProvSet.has(normalizeSearchText(p)))
+                    : prev.selectedProvinces;
+            return {
+                ...prev,
+                selectedRegions: nextRegions,
+                selectedProvinces: nextProvs,
+                page: 1,
+            };
+        });
+    };
+
+    const resetAllFilters = () => {
+        const clean = createDefaultSearchFilterState(applied.viewMode);
+        setRawSearchTerm('');
+        setRawParticipants('');
+        setApplied(clean);
+        sessionStorage.removeItem('orme_location_filters');
+        sessionStorage.removeItem('orme_location_scroll_y');
+        setLiveAnnouncement('Tutti i filtri sono stati azzerati.');
+    };
+
+    const openFiltersModalWithTab = (tab: FilterModalTab) => {
+        const parsedNum = rawParticipants.trim() === '' ? null : parseInt(rawParticipants, 10);
+        const validNum = parsedNum && !isNaN(parsedNum) && parsedNum > 0 ? parsedNum : null;
+        setDraft({
+            ...applied,
+            searchTerm: rawSearchTerm,
+            participants: validNum,
+        });
+        setDraftProvinceSearch('');
+        setFilterModalTab(tab);
+        setShowFiltersModal(true);
+    };
+
+    const closeFiltersModal = useCallback((restoreFocus = true) => {
+        setShowFiltersModal(false);
+        if (restoreFocus) {
+            requestAnimationFrame(() => filtersTriggerRef.current?.focus());
+        }
+    }, []);
+
+    // Gestione Esc + Focus Trap dentro la modale "Altri filtri"
+    useEffect(() => {
+        if (!showFiltersModal) return;
+        const container = modalContainerRef.current;
+        requestAnimationFrame(() => {
+            const firstFocusable = container?.querySelector<HTMLElement>(
+                'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+            );
+            firstFocusable?.focus();
+        });
+
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                closeFiltersModal(true);
+                return;
+            }
+            if (e.key === 'Tab' && container) {
+                const focusables = Array.from(
+                    container.querySelectorAll<HTMLElement>(
+                        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                    )
+                );
+                if (focusables.length === 0) return;
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                if (e.shiftKey && document.activeElement === first) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    e.preventDefault();
+                    first.focus();
                 }
             }
-        }
-    }, [locations.length]);
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [showFiltersModal, closeFiltersModal]);
 
-    const loadCatalog = async (forceRefresh = false) => {
-        setIsLoadingLocations(true);
-        setLoadError(null);
+    // Elenco province canoniche deduplicate per bozza
+    const availableDraftProvinces = useMemo(() => {
+        const list =
+            draft.selectedRegions.length > 0
+                ? draft.selectedRegions.flatMap((r) => ITALIAN_PROVINCIAL_DATA[r] || [])
+                : ITALIAN_REGIONS.flatMap((r) => ITALIAN_PROVINCIAL_DATA[r] || []);
+        return deduplicateProvinces(list);
+    }, [draft.selectedRegions]);
+
+    const filteredDraftProvinces = useMemo(() => {
+        if (!draftProvinceSearch.trim()) return availableDraftProvinces;
+        return availableDraftProvinces.filter((p) => {
+            const code = getProvinceCode(p);
+            return textMatchesQuery(`${p} ${code}`, draftProvinceSearch);
+        });
+    }, [availableDraftProvinces, draftProvinceSearch]);
+
+    const toggleDraftRegion = (region: string) => {
+        const exists = draft.selectedRegions.includes(region);
+        const nextRegs = exists
+            ? draft.selectedRegions.filter((r) => r !== region)
+            : [...draft.selectedRegions, region];
+        const allowedSet = new Set(
+            nextRegs.flatMap((r) => (ITALIAN_PROVINCIAL_DATA[r] || []).map((p) => normalizeSearchText(p)))
+        );
+        const nextProvs =
+            nextRegs.length > 0
+                ? draft.selectedProvinces.filter((p) => allowedSet.has(normalizeSearchText(p)))
+                : draft.selectedProvinces;
+        setDraft({ ...draft, selectedRegions: nextRegs, selectedProvinces: nextProvs });
+    };
+
+    const handleDownloadOfflineCatalog = async () => {
+        if (savingOffline) return;
+        setSavingOffline(true);
         try {
-            const list = await getLocations(forceRefresh, { throwOnError: true });
-            setLocations(list);
+            await getLocations(true, { throwOnError: true });
+            const nowLabel = new Date().toLocaleDateString('it-IT', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+            });
+            localStorage.setItem('orme_public_cache_saved_at', nowLabel);
+            setOfflineSavedAt(nowLabel);
+            setLiveAnnouncement('Catalogo pubblico salvato per consultazione offline.');
         } catch {
-            setLoadError('Impossibile caricare il catalogo dei luoghi. Verifica la connessione e riprova.');
+            setLiveAnnouncement('Impossibile scaricare la copia offline adesso.');
         } finally {
-            setIsLoadingLocations(false);
+            setSavingOffline(false);
         }
     };
 
-    // Caricamento iniziale dati
-    useEffect(() => {
-        loadCatalog(false);
-        getUser().then(u => {
-            setCurrentUser(u);
-            getUserLocationViews().then(setLocationViews).catch(() => {});
-            if (isActiveGroupMember(u)) {
-                getAllUsers().then(users => {
-                    const pending = users.filter(usr => usr.membershipStatus === 'in_attesa');
-                    setPendingCoCaUsers(pending);
-                }).catch(() => {});
-            }
-        }).catch(() => {
-            setCurrentUser(null);
-        });
-
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('transport') === 'true') {
-            setShowTransportModal(true);
-            const cleanUrl = window.location.pathname;
-            window.history.replaceState({}, document.title, cleanUrl);
-        }
-    }, []);
-
-    // Helper per determinare se ci sono modifiche non lette per la scheda
     const getUnreadCount = (loc: Location) => {
         if (!currentUser || !loc.lastUpdatedAt) return 0;
         if (loc.lastUpdatedBy === currentUser.id || loc.lastUpdatedBy === currentUser.nickname) return 0;
@@ -291,1082 +508,1139 @@ export default function Home({ defaultView }: HomeProps) {
         return editTime > viewTime ? 1 : 0;
     };
 
-    // Apertura del modale filtri con copia dei parametri attivi nella bozza (Draft)
-    const openFiltersModalWithTab = (tab: FilterModalTab) => {
-        setFilterModalTab(tab);
-        setDraftRegions([...selectedRegions]);
-        setDraftProvinces([...selectedProvinces]);
-        setDraftProvinceSearch('');
-        setDraftParticipants(participants);
-        setDraftHasTents(hasTents);
-        setDraftHasBeds(hasBeds);
-        setDraftMinBeds(minBeds);
-        setDraftHasAccantonamento(hasAccantonamento);
-        setDraftMinAccantonamento(minAccantonamento);
-        setDraftHasEquippedKitchen(hasEquippedKitchen);
-        setDraftHasGreenSpace(hasGreenSpace);
-        setDraftHasWaterPoints(hasWaterPoints);
-        setDraftHasHeating(hasHeating);
-        setDraftHasDisabledAccess(hasDisabledAccess);
-        setDraftHasPoles(hasPoles);
-        setDraftBranches([...selectedBranches]);
-        setDraftActivities([...selectedActivities]);
-        setDraftStaleness([...selectedStaleness]);
-        setShowFiltersModal(true);
+    // Calcoli contatori onesti e paginazione
+    const activeSummary = applied.viewMode === 'map' ? mapPinsResult : searchResult;
+    const totalCount = activeSummary?.totalCount ?? 0;
+    const confirmedCount = activeSummary?.confirmedCount ?? 0;
+    const candidateCount = activeSummary?.candidateCount ?? 0;
+    const candidateAvailableCount = activeSummary?.candidateAvailableCount ?? 0;
+    const mappedVerifiedCount = activeSummary?.mappedVerifiedCount ?? 0;
+    const unmappedCount = activeSummary?.unmappedCount ?? 0;
+    const displayedItems = useMemo(() => {
+        return (applied.viewMode === 'map' ? mapPinsResult?.items : searchResult?.items) || [];
+    }, [applied.viewMode, mapPinsResult?.items, searchResult?.items]);
+
+    const totalPages = Math.max(1, Math.ceil(totalCount / applied.pageSize));
+    const rangeStart = totalCount === 0 ? 0 : (applied.page - 1) * applied.pageSize + 1;
+    const rangeEnd = Math.min(totalCount, applied.page * applied.pageSize);
+
+    const advancedFiltersCount =
+        applied.selectedProvinces.length +
+        (applied.selectedRegions.length > 1 ? applied.selectedRegions.length - 1 : 0) +
+        (applied.hasEquippedKitchen ? 1 : 0) +
+        (applied.hasGreenSpace ? 1 : 0) +
+        (applied.hasWaterPoints ? 1 : 0) +
+        (applied.hasHeating ? 1 : 0) +
+        (applied.hasDisabledAccess ? 1 : 0) +
+        (applied.hasPoles ? 1 : 0) +
+        applied.selectedBranches.length +
+        applied.selectedActivities.length +
+        applied.selectedStaleness.length;
+
+    const hasActiveChips =
+        Boolean(applied.searchTerm.trim()) ||
+        applied.selectedRegions.length > 0 ||
+        applied.selectedProvinces.length > 0 ||
+        (applied.participants !== null && applied.participants > 0) ||
+        applied.overnightMode !== 'any' ||
+        applied.hasTents ||
+        applied.hasBeds ||
+        applied.hasAccantonamento ||
+        applied.hasEquippedKitchen ||
+        applied.hasGreenSpace ||
+        applied.hasWaterPoints ||
+        applied.hasHeating ||
+        applied.hasDisabledAccess ||
+        applied.hasPoles ||
+        applied.selectedBranches.length > 0 ||
+        applied.selectedActivities.length > 0 ||
+        applied.selectedStaleness.length > 0 ||
+        applied.includeCandidates;
+
+    const goToPage = (targetPage: number) => {
+        const clamped = Math.max(1, Math.min(totalPages, targetPage));
+        setApplied((prev) => ({ ...prev, page: clamped }));
+        resultsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
-    // Applicazione della bozza ai filtri effettivi
-    const applyDraftFilters = () => {
-        setSelectedRegions(draftRegions);
-        setSelectedProvinces(draftProvinces);
-        setParticipants(draftParticipants);
-        setHasTents(draftHasTents);
-        setHasBeds(draftHasBeds);
-        setMinBeds(draftMinBeds);
-        setHasAccantonamento(draftHasAccantonamento);
-        setMinAccantonamento(draftMinAccantonamento);
-        setHasEquippedKitchen(draftHasEquippedKitchen);
-        setHasGreenSpace(draftHasGreenSpace);
-        setHasWaterPoints(draftHasWaterPoints);
-        setHasHeating(draftHasHeating);
-        setHasDisabledAccess(draftHasDisabledAccess);
-        setHasPoles(draftHasPoles);
-        setSelectedBranches(draftBranches);
-        setSelectedActivities(draftActivities);
-        setSelectedStaleness(draftStaleness);
-        setShowFiltersModal(false);
-    };
-
-    // Azzeramento totale dei filtri
-    const resetAllFilters = () => {
-        setRawSearchTerm('');
-        setDebouncedSearchTerm('');
-        setSelectedBranches([]);
-        setSelectedRegions([]);
-        setSelectedProvinces([]);
-        setParticipants(null);
-        setHasTents(false);
-        setHasBeds(false);
-        setMinBeds(null);
-        setHasAccantonamento(false);
-        setMinAccantonamento(null);
-        setHasEquippedKitchen(false);
-        setHasGreenSpace(false);
-        setHasWaterPoints(false);
-        setHasHeating(false);
-        setHasDisabledAccess(false);
-        setHasPoles(false);
-        setSelectedActivities([]);
-        setSelectedStaleness([]);
-        sessionStorage.removeItem('orme_location_filters');
-        sessionStorage.removeItem('orme_location_scroll_y');
-    };
-
-    // Azzeramento della sola bozza nel modale
-    const resetDraftFilters = () => {
-        setDraftRegions([]);
-        setDraftProvinces([]);
-        setDraftProvinceSearch('');
-        setDraftParticipants(null);
-        setDraftHasTents(false);
-        setDraftHasBeds(false);
-        setDraftMinBeds(null);
-        setDraftHasAccantonamento(false);
-        setDraftMinAccantonamento(null);
-        setDraftHasEquippedKitchen(false);
-        setDraftHasGreenSpace(false);
-        setDraftHasWaterPoints(false);
-        setDraftHasHeating(false);
-        setDraftHasDisabledAccess(false);
-        setDraftHasPoles(false);
-        setDraftBranches([]);
-        setDraftActivities([]);
-        setDraftStaleness([]);
-    };
-
-    // Calcolo delle province disponibili per la bozza
-    const availableDraftProvinces = useMemo(() => {
-        let list: string[] = [];
-        if (draftRegions.length > 0) {
-            list = draftRegions.flatMap(r => ITALIAN_PROVINCIAL_DATA[r] || []);
-        } else {
-            list = ALL_ITALIAN_PROVINCES;
-        }
-
-        const fromLocs = locations
-            .filter(l => draftRegions.length === 0 || draftRegions.includes(l.region))
-            .map(l => (l.province || '').trim())
-            .filter(p => p.length > 0);
-
-        const unique = Array.from(new Set([...list, ...fromLocs]));
-        return unique.sort((a, b) => a.localeCompare(b, 'it', { sensitivity: 'base' }));
-    }, [draftRegions, locations]);
-
-    const filteredDraftProvinces = useMemo(() => {
-        if (!draftProvinceSearch.trim()) return availableDraftProvinces;
-        const q = draftProvinceSearch.trim().toLowerCase();
-        return availableDraftProvinces.filter(p => {
-            const code = (PROVINCE_TO_CODE[p] || '').toLowerCase();
-            return p.toLowerCase().includes(q) || code.includes(q);
-        });
-    }, [availableDraftProvinces, draftProvinceSearch]);
-
-    // Toggle regione nella bozza con disinnesco automatico delle province diventate incompatibili
-    const toggleDraftRegion = (region: string) => {
-        const next = draftRegions.includes(region)
-            ? draftRegions.filter(r => r !== region)
-            : [...draftRegions, region];
-        setDraftRegions(next);
-
-        if (next.length > 0) {
-            const allowed = new Set([
-                ...next.flatMap(r => (ITALIAN_PROVINCIAL_DATA[r] || []).map(p => p.toLowerCase())),
-                ...locations.filter(l => next.includes(l.region)).map(l => (l.province || '').trim().toLowerCase())
-            ]);
-            setDraftProvinces(prev => prev.filter(p => allowed.has(p.toLowerCase())));
-        }
-    };
-
-    // Funzione pura di filtraggio usata sia per i risultati effettivi che per il calcolo in tempo reale della bozza
-    const filterLocationsWithCriteria = (
-        locs: Location[],
-        searchQuery: string,
-        regions: string[],
-        provinces: string[],
-        partCount: number | null,
-        tents: boolean,
-        beds: boolean,
-        minBedsCount: number | null,
-        accantonamento: boolean,
-        minAccantonamentoCount: number | null,
-        equippedKitchen: boolean,
-        greenSpace: boolean,
-        waterPoints: boolean,
-        heating: boolean,
-        disabledAccess: boolean,
-        poles: boolean,
-        branches: string[],
-        activities: string[],
-        stalenessList: number[]
-    ) => {
-        return locs.filter(loc => {
-            // 1. Ricerca testuale
-            if (searchQuery.trim()) {
-                const q = searchQuery.toLowerCase().trim();
-                const matchesSearch = 
-                    loc.name.toLowerCase().includes(q) ||
-                    loc.commune.toLowerCase().includes(q) ||
-                    loc.region.toLowerCase().includes(q) ||
-                    (loc.province && loc.province.toLowerCase().includes(q));
-                if (!matchesSearch) return false;
-            }
-
-            // 2. Regione e Provincia
-            if (regions.length > 0 && !regions.includes(loc.region)) {
-                return false;
-            }
-            if (provinces.length > 0) {
-                if (!loc.province) return false;
-                const locNorm = loc.province.trim().toLowerCase();
-                const locCode = (PROVINCE_TO_CODE[loc.province] || '').toLowerCase();
-                const hasMatch = provinces.some(p => {
-                    const pNorm = p.trim().toLowerCase();
-                    const pCode = (PROVINCE_TO_CODE[p] || '').toLowerCase();
-                    return locNorm === pNorm || (pCode && locNorm === pCode) || (locCode && pNorm === locCode);
-                });
-                if (!hasMatch) return false;
-            }
-
-            // 3. Partecipanti & Sistemazione
-            if (partCount !== null && partCount > 0) {
-                // Se è specificato un numero partecipanti, consideriamo valido se la struttura ha letti sufficienti, o accantonamento sufficiente, o spazio tende dichiarato
-                const hasEnoughBeds = (loc.beds || 0) >= partCount;
-                const hasEnoughAccantonamento = (loc.accantonamentoCapacity || 0) >= partCount;
-                const hasTentsDeclared = Boolean(loc.hasTents);
-                if (!hasEnoughBeds && !hasEnoughAccantonamento && !hasTentsDeclared) {
-                    return false;
-                }
-            }
-
-            if (tents && !loc.hasTents) return false;
-            if (minBedsCount !== null && minBedsCount > 0) {
-                if ((loc.beds || 0) < minBedsCount) return false;
-            } else if (beds && (loc.beds || 0) <= 0) {
-                return false;
-            }
-
-            if (minAccantonamentoCount !== null && minAccantonamentoCount > 0) {
-                if ((loc.accantonamentoCapacity || 0) < minAccantonamentoCount) return false;
-            } else if (accantonamento && (loc.accantonamentoCapacity || 0) <= 0) {
-                return false;
-            }
-
-            // 4. Servizi e dotazioni
-            if (equippedKitchen && !loc.hasEquippedKitchen) return false;
-            if (greenSpace && !loc.hasGreenSpace) return false;
-            if (waterPoints) {
-                const isNonPotable = (loc.restrictions || []).some(r => r.toLowerCase().includes('acqua non potabile'));
-                if (!loc.hasWaterPoints || isNonPotable) return false;
-            }
-            if (heating && !loc.hasHeating) return false;
-            if (disabledAccess && !loc.hasDisabledAccess) return false;
-            if (poles && !loc.hasPoles) return false;
-
-            // 5. Branche & Attività
-            if (branches.length > 0) {
-                const validActivities = branches.flatMap(b => BRANCH_ACTIVITIES[b] || []);
-                const matchesBranch = loc.activities.some(act => validActivities.includes(act));
-                if (!matchesBranch) return false;
-            }
-            if (activities.length > 0) {
-                const matchesActivity = loc.activities.some(act => activities.includes(act));
-                if (!matchesActivity) return false;
-            }
-
-            // 6. Freschezza dati
-            if (stalenessList.length > 0) {
-                const info = getStalenessInfo(loc.lastUpdatedAt);
-                if (!stalenessList.includes(info.level)) return false;
-            }
-
-            return true;
-        });
-    };
-
-    // Risultati filtrati effettivi
-    const filteredLocations = useMemo(() => {
-        return filterLocationsWithCriteria(
-            locations,
-            debouncedSearchTerm,
-            selectedRegions,
-            selectedProvinces,
-            participants,
-            hasTents,
-            hasBeds,
-            minBeds,
-            hasAccantonamento,
-            minAccantonamento,
-            hasEquippedKitchen,
-            hasGreenSpace,
-            hasWaterPoints,
-            hasHeating,
-            hasDisabledAccess,
-            hasPoles,
-            selectedBranches,
-            selectedActivities,
-            selectedStaleness
-        );
-    }, [
-        locations, debouncedSearchTerm, selectedRegions, selectedProvinces,
-        participants, hasTents, hasBeds, minBeds, hasAccantonamento,
-        minAccantonamento, hasEquippedKitchen, hasGreenSpace, hasWaterPoints,
-        hasHeating, hasDisabledAccess, hasPoles, selectedBranches,
-        selectedActivities, selectedStaleness
-    ]);
-
-    // Conteggio in tempo reale della bozza dei filtri dentro il modale
-    const draftMatchesCount = useMemo(() => {
-        if (!showFiltersModal) return 0;
-        return filterLocationsWithCriteria(
-            locations,
-            debouncedSearchTerm,
-            draftRegions,
-            draftProvinces,
-            draftParticipants,
-            draftHasTents,
-            draftHasBeds,
-            draftMinBeds,
-            draftHasAccantonamento,
-            draftMinAccantonamento,
-            draftHasEquippedKitchen,
-            draftHasGreenSpace,
-            draftHasWaterPoints,
-            draftHasHeating,
-            draftHasDisabledAccess,
-            draftHasPoles,
-            draftBranches,
-            draftActivities,
-            draftStaleness
-        ).length;
-    }, [
-        showFiltersModal, locations, debouncedSearchTerm, draftRegions,
-        draftProvinces, draftParticipants, draftHasTents, draftHasBeds,
-        draftMinBeds, draftHasAccantonamento, draftMinAccantonamento,
-        draftHasEquippedKitchen, draftHasGreenSpace, draftHasWaterPoints,
-        draftHasHeating, draftHasDisabledAccess, draftHasPoles,
-        draftBranches, draftActivities, draftStaleness
-    ]);
-
-    // Calcolo coordinate per la mappa
-    const locationsWithCoordsCount = useMemo(() => {
-        return filteredLocations.filter(l => l.coordinates && l.coordinates.lat && l.coordinates.lng).length;
-    }, [filteredLocations]);
-
-    const locationsWithoutCoordsCount = filteredLocations.length - locationsWithCoordsCount;
-
-    // Conteggio dei criteri attivi (esclusa la ricerca testuale)
-    const activeFiltersCount =
-        selectedBranches.length +
-        selectedRegions.length +
-        selectedProvinces.length +
-        (participants !== null && participants > 0 ? 1 : 0) +
-        (hasTents ? 1 : 0) +
-        ((minBeds !== null && minBeds > 0) || hasBeds ? 1 : 0) +
-        ((minAccantonamento !== null && minAccantonamento > 0) || hasAccantonamento ? 1 : 0) +
-        (hasEquippedKitchen ? 1 : 0) +
-        (hasGreenSpace ? 1 : 0) +
-        (hasWaterPoints ? 1 : 0) +
-        (hasHeating ? 1 : 0) +
-        (hasDisabledAccess ? 1 : 0) +
-        (hasPoles ? 1 : 0) +
-        selectedActivities.length +
-        selectedStaleness.length;
-
-    // Etichetta del pulsante "Zona"
-    const zoneButtonLabel = useMemo(() => {
-        if (selectedProvinces.length > 0) {
-            if (selectedProvinces.length <= 2) {
-                return `Zona · ${selectedProvinces.join(', ')}`;
-            }
-            return `Zona · ${selectedProvinces[0]} +${selectedProvinces.length - 1}`;
-        }
-        if (selectedRegions.length > 0) {
-            if (selectedRegions.length <= 2) {
-                return `Zona · ${selectedRegions.join(', ')}`;
-            }
-            return `Zona · ${selectedRegions[0]} +${selectedRegions.length - 1}`;
-        }
-        return 'Zona · Tutta Italia';
-    }, [selectedRegions, selectedProvinces]);
-
-    // Chiusura del modale con Escape
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape' && showFiltersModal) {
-                setShowFiltersModal(false);
-            }
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [showFiltersModal]);
+    const hasOfflinePublicCache = Boolean(getCachedData<Location[]>('locations'));
 
     return (
-        <div className="w-full space-y-5 relative min-h-[calc(100vh-140px)] pb-16 min-w-0 max-w-full overflow-x-hidden">
-            {/* Banner Stato Offline */}
-            {!isOnline && (
-                <div className="bg-amber-500/10 border border-amber-500/40 text-amber-900 dark:text-amber-200 px-4 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-xs font-bold">
+        <div className="w-full space-y-5 relative min-h-[calc(100vh-140px)] pb-12 min-w-0 max-w-full">
+            {/* Annunci accessibili per screen reader (non sposta il focus) */}
+            <div className="sr-only" aria-live="polite" aria-atomic="true">
+                {liveAnnouncement}
+            </div>
+
+            {/* Banner Stato Offline con dati pubblici locali */}
+            {!isOnline && !offlineNoCache && (
+                <div
+                    role="status"
+                    className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-200 px-4 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-xs font-bold"
+                >
                     <div className="flex items-center gap-2">
-                        <WifiOff size={16} className="text-amber-600 dark:text-amber-400 shrink-0" />
-                        <span>Modalità Offline: Stai consultando i luoghi salvati nella memoria del dispositivo.</span>
+                        <WifiOff size={16} className="text-amber-800 dark:text-amber-300 shrink-0" aria-hidden="true" />
+                        <span>
+                            Sei offline: stai consultando la copia pubblica salvata sul dispositivo
+                            {offlineSavedAt ? ` (salvata il ${offlineSavedAt})` : ''}.
+                        </span>
                     </div>
-                    <span className="text-[10px] uppercase tracking-wider bg-amber-500/20 px-2 py-0.5 rounded-full shrink-0">
-                        Cache Locale
-                    </span>
                 </div>
             )}
 
-            {/* Testata Locale con Titolo e Azioni Secondarie */}
-            <div className="flex items-start sm:items-center justify-between gap-3 pt-1">
-                <div>
-                    <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 dark:text-gray-100 tracking-tight">
-                        Luoghi per uscite e campi
-                    </h1>
-                    <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5 font-medium line-clamp-1 sm:line-clamp-none">
-                        Basi scout, accantonamenti e terreni per tende in tutta Italia
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                    <Link
-                        to="/add"
-                        className="h-9 sm:h-10 px-3 sm:px-4 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-xs transition-all active:scale-95 select-none"
-                    >
-                        <Plus size={16} className="shrink-0" />
-                        <span>Aggiungi luogo</span>
-                    </Link>
-                </div>
-            </div>
-
-            {/* Banner Richieste Accesso CoCa in Sospeso */}
+            {/* Banner Richieste Gruppo in Sospeso (solo capi attivi del gruppo) */}
             {pendingCoCaUsers.length > 0 && (
                 <Link
                     to="/verbali/membri?tab=sicurezza"
-                    className="block bg-amber-500/10 border-2 border-amber-500/40 hover:border-amber-500 rounded-2xl p-4 transition-all shadow-xs group"
+                    className="block bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700 hover:border-amber-500 rounded-2xl p-3.5 transition-all"
                 >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold shrink-0 shadow-xs animate-pulse">
-                                <Clock size={20} />
-                            </div>
-                            <div>
-                                <h3 className="font-bold text-sm text-amber-950 dark:text-amber-200">
-                                    {pendingCoCaUsers.length === 1 ? '1 nuova richiesta di accesso alla Comunità Capi' : `${pendingCoCaUsers.length} nuove richieste di accesso alla Comunità Capi`}
-                                </h3>
-                                <p className="text-xs text-amber-800/80 dark:text-amber-300/80 mt-0.5">
-                                    {pendingCoCaUsers.map(u => `${u.firstName} ${u.lastName}${u.nickname ? ` (${u.nickname})` : ''}`).join(', ')} in attesa di approvazione.
-                                </p>
-                            </div>
+                    <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <Clock size={18} className="text-amber-800 dark:text-amber-300 shrink-0" aria-hidden="true" />
+                            <p className="text-xs sm:text-sm font-bold text-amber-950 dark:text-amber-200 truncate">
+                                {pendingCoCaUsers.length === 1
+                                    ? '1 nuova richiesta di ingresso nel tuo gruppo'
+                                    : `${pendingCoCaUsers.length} richieste di ingresso nel tuo gruppo`}
+                            </p>
                         </div>
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-400 group-hover:translate-x-1 transition-transform self-end sm:self-auto shrink-0 bg-amber-500/20 px-3 py-1.5 rounded-xl">
-                            <span>Esamina</span>
-                            <ChevronRight size={14} />
-                        </div>
+                        <span className="text-xs font-bold text-amber-900 dark:text-amber-200 underline shrink-0">Esamina</span>
                     </div>
                 </Link>
             )}
 
-            {/* Barra di Ricerca Principale (Altezza 48px) */}
-            <div className="relative">
-                <div className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none">
-                    <Search size={20} className="text-scout-green dark:text-emerald-400" />
-                </div>
-                <input
-                    type="text"
-                    value={rawSearchTerm}
-                    onChange={(e) => setRawSearchTerm(e.target.value)}
-                    placeholder="Nome, comune o provincia..."
-                    className="w-full h-12 pl-12 pr-11 rounded-2xl bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border border-gray-250 dark:border-gray-700 text-sm sm:text-base font-medium shadow-xs focus:outline-none focus:ring-2 focus:ring-scout-green placeholder:text-gray-400 dark:placeholder:text-gray-500 transition-all"
-                    aria-label="Cerca luoghi per nome, comune o provincia"
-                />
-                {rawSearchTerm && (
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setRawSearchTerm('');
-                            setDebouncedSearchTerm('');
-                        }}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-full cursor-pointer transition-colors"
-                        title="Cancella ricerca"
-                    >
-                        <X size={16} />
-                    </button>
-                )}
+            {/* Intestazione Chiara e Semplice: "Trova un luogo" */}
+            <div className="space-y-1 pt-1">
+                <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
+                    Trova un luogo
+                </h1>
+                <p className="text-xs sm:text-sm text-gray-700 dark:text-gray-300 font-medium">
+                    Catalogo scout per tutte le associazioni: cerca per zona, partecipanti e sistemazione. I recapiti personali restano protetti.
+                </p>
             </div>
 
-            {/* Controlli Filtri & Accessi Rapidi (Grid Compatta e Ordinata) */}
-            <div className="space-y-2">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
-                {/* Controllo Zona Geografica */}
-                <button
-                    type="button"
-                    onClick={() => openFiltersModalWithTab('geography')}
-                    className={cn(
-                        "h-11 px-3.5 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer",
-                        selectedRegions.length > 0 || selectedProvinces.length > 0
-                            ? "bg-scout-green text-white border-scout-green"
-                            : "bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-250 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-750"
-                    )}
-                    title="Seleziona la zona geografica (Regione o Provincia)"
-                >
-                    <div className="flex items-center gap-2 truncate">
-                        <MapPin size={16} className="shrink-0" />
-                        <span className="truncate">{zoneButtonLabel}</span>
+            {/* ========================================================================= */}
+            {/* BLOCCO RICERCA PRINCIPALE (Zona + Persone + Pernottamento + CTA + Altri)  */}
+            {/* ========================================================================= */}
+            <form
+                onSubmit={handleSearchSubmit}
+                role="search"
+                aria-label="Cerca luoghi nel catalogo scout"
+                className="bg-white dark:bg-gray-800 rounded-3xl p-4 sm:p-5 border border-gray-250 dark:border-gray-700 shadow-xs space-y-3.5"
+            >
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+                    {/* 1. Ricerca Testuale (nome, comune, provincia, sigla) */}
+                    <div className="sm:col-span-2 lg:col-span-4 space-y-1">
+                        <label
+                            htmlFor="search-text-input"
+                            className="block text-xs font-bold text-gray-800 dark:text-gray-200"
+                        >
+                            Dove o nome struttura
+                        </label>
+                        <div className="relative">
+                            <Search
+                                size={18}
+                                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-scout-green-dark dark:text-emerald-400 pointer-events-none"
+                                aria-hidden="true"
+                            />
+                            <input
+                                id="search-text-input"
+                                type="text"
+                                value={rawSearchTerm}
+                                onChange={(e) => setRawSearchTerm(e.target.value)}
+                                placeholder="Es. Santa Giusta, Forlì, BA..."
+                                className="w-full h-11 pl-10 pr-10 rounded-xl bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 border border-gray-300 dark:border-gray-600 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-scout-green placeholder:text-gray-500 dark:placeholder:text-gray-400"
+                            />
+                            {rawSearchTerm && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setRawSearchTerm('');
+                                        setApplied((prev) => ({ ...prev, searchTerm: '', page: 1 }));
+                                    }}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full cursor-pointer"
+                                    aria-label="Cancella testo di ricerca"
+                                >
+                                    <X size={16} aria-hidden="true" />
+                                </button>
+                            )}
+                        </div>
                     </div>
-                </button>
 
-                {/* Controllo Filtri Esigenze e Servizi */}
-                <button
-                    type="button"
-                    onClick={() => openFiltersModalWithTab('needs')}
-                    className={cn(
-                        "h-11 px-3.5 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer",
-                        activeFiltersCount > 0
-                            ? "bg-amber-600 text-white border-amber-600 ring-2 ring-amber-300/40"
-                            : "bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-250 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-750"
-                    )}
-                    title="Filtra per partecipanti, sistemazione, cucina e servizi"
-                >
-                    <div className="flex items-center gap-2">
-                        <SlidersHorizontal size={16} className="shrink-0" />
-                        <span>Filtri</span>
+                    {/* 2. Zona (Regione) in primo piano */}
+                    <div className="lg:col-span-3 space-y-1">
+                        <label
+                            htmlFor="search-region-select"
+                            className="block text-xs font-bold text-gray-800 dark:text-gray-200"
+                        >
+                            Zona (Regione)
+                        </label>
+                        <select
+                            id="search-region-select"
+                            value={applied.selectedRegions.length === 1 ? applied.selectedRegions[0] : ''}
+                            onChange={(e) => handleInlineRegionChange(e.target.value)}
+                            className="w-full h-11 px-3 rounded-xl bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 border border-gray-300 dark:border-gray-600 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-scout-green cursor-pointer"
+                        >
+                            <option value="">
+                                {applied.selectedRegions.length > 1
+                                    ? `${applied.selectedRegions.length} regioni selezionate`
+                                    : 'Tutta Italia'}
+                            </option>
+                            {ITALIAN_REGIONS.map((r) => (
+                                <option key={r} value={r}>
+                                    {r}
+                                </option>
+                            ))}
+                        </select>
                     </div>
-                    {activeFiltersCount > 0 && (
-                        <span className="bg-white text-amber-700 text-xs font-black px-2 py-0.5 rounded-full shrink-0">
-                            {activeFiltersCount}
+
+                    {/* 3. Quante persone? */}
+                    <div className="lg:col-span-2 space-y-1">
+                        <label
+                            htmlFor="search-participants-input"
+                            className="block text-xs font-bold text-gray-800 dark:text-gray-200"
+                        >
+                            Quante persone?
+                        </label>
+                        <input
+                            id="search-participants-input"
+                            type="number"
+                            min={1}
+                            max={1000}
+                            inputMode="numeric"
+                            value={rawParticipants}
+                            onChange={(e) => setRawParticipants(e.target.value)}
+                            placeholder="Es. 24"
+                            className="w-full h-11 px-3 rounded-xl bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 border border-gray-300 dark:border-gray-600 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-scout-green placeholder:text-gray-500 dark:placeholder:text-gray-400"
+                        />
+                    </div>
+
+                    {/* 4. Come dormite? (Pernottamento distinto) */}
+                    <div className="sm:col-span-2 lg:col-span-3 space-y-1">
+                        <label
+                            htmlFor="search-overnight-select"
+                            className="block text-xs font-bold text-gray-800 dark:text-gray-200"
+                        >
+                            Come dormite?
+                        </label>
+                        <select
+                            id="search-overnight-select"
+                            value={applied.overnightMode}
+                            onChange={(e) => handleOvernightSelectChange(e.target.value as OvernightMode)}
+                            className="w-full h-11 px-3 rounded-xl bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 border border-gray-300 dark:border-gray-600 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-scout-green cursor-pointer"
+                        >
+                            <option value="any">Qualsiasi sistemazione</option>
+                            <option value="beds">Posti letto (con materasso)</option>
+                            <option value="accantonamento">Al coperto su stuoino (accantonamento)</option>
+                            <option value="tents">Spazio tende (campo)</option>
+                        </select>
+                    </div>
+                </div>
+
+                {/* Riga Azioni Principali: CTA Primaria + Altri filtri + Opzione Candidati */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                            type="submit"
+                            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                        >
+                            <Search size={17} aria-hidden="true" />
+                            <span>Cerca luoghi</span>
+                        </button>
+
+                        <button
+                            ref={filtersTriggerRef}
+                            type="button"
+                            onClick={() => openFiltersModalWithTab('services')}
+                            aria-haspopup="dialog"
+                            aria-expanded={showFiltersModal}
+                            className={cn(
+                                'min-h-[44px] px-4 py-2.5 rounded-xl border text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer',
+                                advancedFiltersCount > 0
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-scout-green text-scout-green-dark dark:text-emerald-200'
+                                    : 'bg-white dark:bg-gray-750 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-700'
+                            )}
+                        >
+                            <SlidersHorizontal size={16} aria-hidden="true" />
+                            <span>Altri filtri</span>
+                            {advancedFiltersCount > 0 && (
+                                <span className="bg-scout-green text-white text-xs font-black px-2 py-0.5 rounded-full">
+                                    {advancedFiltersCount}
+                                </span>
+                            )}
+                        </button>
+                    </div>
+
+                    {/* Opzione esplicita per includere candidati con dati da confermare */}
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-800 dark:text-gray-200 cursor-pointer select-none min-h-[36px]">
+                        <input
+                            type="checkbox"
+                            checked={applied.includeCandidates}
+                            onChange={(e) =>
+                                setApplied((prev) => ({
+                                    ...prev,
+                                    includeCandidates: e.target.checked,
+                                    page: 1,
+                                }))
+                            }
+                            className="w-4 h-4 accent-scout-green rounded cursor-pointer"
+                        />
+                        <span>Mostra anche candidati con dati da confermare</span>
+                    </label>
+                </div>
+            </form>
+
+            {/* Chip Criteri Attivi (ognuno con nome accessibile esplicito e rimozione singola) */}
+            {hasActiveChips && (
+                <div className="flex flex-wrap items-center gap-2" aria-label="Filtri attivi">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300 mr-1">Criteri attivi:</span>
+
+                    {applied.searchTerm.trim() && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 border border-gray-300 dark:border-gray-600">
+                            <span>Ricerca: “{applied.searchTerm.trim()}”</span>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setRawSearchTerm('');
+                                    setApplied((p) => ({ ...p, searchTerm: '', page: 1 }));
+                                }}
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer"
+                                aria-label="Rimuovi filtro testo ricerca"
+                            >
+                                <X size={13} aria-hidden="true" />
+                            </button>
                         </span>
                     )}
-                </button>
 
-                {/* Pullman & Trasporti (solo membri CoCa attiva) */}
-                {isActiveGroupMember(currentUser) && (
-                <button
-                    type="button"
-                    onClick={() => setShowTransportModal(true)}
-                    className="hidden sm:flex h-11 px-3.5 rounded-xl bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-250 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-750 text-xs sm:text-sm font-bold items-center justify-center gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer truncate"
-                    title="Apri la rubrica ditte pullman e preventivi di viaggio"
-                >
-                    <Bus size={16} className="text-scout-blue shrink-0" />
-                    <span className="truncate">Pullman e trasporti</span>
-                </button>
-                )}
-
-                </div>
-
-                {/* Pullman & Trasporti su Smartphone (solo membri CoCa attiva) */}
-                {isActiveGroupMember(currentUser) && (
-                <button
-                    type="button"
-                    onClick={() => setShowTransportModal(true)}
-                    className="sm:hidden w-full h-9 px-3.5 rounded-xl bg-blue-50/60 dark:bg-blue-950/25 text-scout-blue dark:text-blue-300 border border-blue-200/70 dark:border-blue-800/50 hover:bg-blue-100/60 text-xs font-semibold flex items-center justify-between transition-all cursor-pointer shadow-2xs active:scale-[0.99]"
-                    title="Apri la rubrica ditte pullman e preventivi di viaggio"
-                >
-                    <div className="flex items-center gap-2">
-                        <Bus size={15} className="shrink-0 text-scout-blue dark:text-blue-400" />
-                        <span>Pullman e noleggi per uscite di gruppo</span>
-                    </div>
-                    <ChevronRight size={14} className="opacity-70 shrink-0" />
-                </button>
-                )}
-            </div>
-
-            {/* Chip dei Criteri Applicati (Vanno a capo naturalmente) */}
-            {activeFiltersCount > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-xs font-bold text-gray-400 dark:text-gray-500 mr-1">
-                        Criteri attivi:
-                    </span>
-
-                    {/* Regioni */}
-                    {selectedRegions.map(reg => (
+                    {applied.selectedRegions.map((reg) => (
                         <span
                             key={reg}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/50"
+                            className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/50 text-scout-green-dark dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700"
                         >
                             <span>{reg}</span>
                             <button
                                 type="button"
                                 onClick={() => {
-                                    const next = selectedRegions.filter(r => r !== reg);
-                                    setSelectedRegions(next);
-                                    if (next.length > 0) {
-                                        const allowed = new Set(next.flatMap(r => (ITALIAN_PROVINCIAL_DATA[r] || []).map(p => p.toLowerCase())));
-                                        setSelectedProvinces(prev => prev.filter(p => allowed.has(p.toLowerCase())));
-                                    }
+                                    const nextRegs = applied.selectedRegions.filter((r) => r !== reg);
+                                    const allowed = new Set(
+                                        nextRegs.flatMap((r) =>
+                                            (ITALIAN_PROVINCIAL_DATA[r] || []).map((p) => normalizeSearchText(p))
+                                        )
+                                    );
+                                    const nextProvs =
+                                        nextRegs.length > 0
+                                            ? applied.selectedProvinces.filter((p) =>
+                                                  allowed.has(normalizeSearchText(p))
+                                              )
+                                            : applied.selectedProvinces;
+                                    setApplied((p) => ({
+                                        ...p,
+                                        selectedRegions: nextRegs,
+                                        selectedProvinces: nextProvs,
+                                        page: 1,
+                                    }));
                                 }}
-                                className="p-0.5 hover:bg-emerald-200/50 rounded-full cursor-pointer"
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-emerald-200/70 dark:hover:bg-emerald-800/60 rounded-full cursor-pointer"
                                 aria-label={`Rimuovi filtro regione ${reg}`}
                             >
-                                <X size={12} />
+                                <X size={13} aria-hidden="true" />
                             </button>
                         </span>
                     ))}
 
-                    {/* Province */}
-                    {selectedProvinces.map(prov => (
+                    {applied.selectedProvinces.map((prov) => (
                         <span
                             key={prov}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/50"
+                            className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/50 text-scout-green-dark dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700"
                         >
-                            <span>{prov}{PROVINCE_TO_CODE[prov] ? ` (${PROVINCE_TO_CODE[prov]})` : ''}</span>
+                            <span>{formatProvinceLabel(prov)}</span>
                             <button
                                 type="button"
-                                onClick={() => setSelectedProvinces(selectedProvinces.filter(p => p !== prov))}
-                                className="p-0.5 hover:bg-emerald-200/50 rounded-full cursor-pointer"
+                                onClick={() =>
+                                    setApplied((p) => ({
+                                        ...p,
+                                        selectedProvinces: p.selectedProvinces.filter((x) => x !== prov),
+                                        page: 1,
+                                    }))
+                                }
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-emerald-200/70 dark:hover:bg-emerald-800/60 rounded-full cursor-pointer"
                                 aria-label={`Rimuovi filtro provincia ${prov}`}
                             >
-                                <X size={12} />
+                                <X size={13} aria-hidden="true" />
                             </button>
                         </span>
                     ))}
 
-                    {/* Partecipanti */}
-                    {participants !== null && participants > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 dark:bg-blue-950/40 text-scout-blue border border-blue-200/80 dark:border-blue-800/50">
-                            <span>≥ {participants} partecipanti</span>
+                    {applied.participants !== null && applied.participants > 0 && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-blue-50 dark:bg-blue-950/50 text-blue-900 dark:text-blue-200 border border-blue-300 dark:border-blue-700">
+                            <span>Almeno {applied.participants} persone</span>
                             <button
                                 type="button"
-                                onClick={() => setParticipants(null)}
-                                className="p-0.5 hover:bg-blue-200/50 rounded-full cursor-pointer"
-                                aria-label="Rimuovi filtro partecipanti"
+                                onClick={() => {
+                                    setRawParticipants('');
+                                    setApplied((p) => ({ ...p, participants: null, page: 1 }));
+                                }}
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-blue-200/70 dark:hover:bg-blue-800/60 rounded-full cursor-pointer"
+                                aria-label="Rimuovi filtro numero persone"
                             >
-                                <X size={12} />
+                                <X size={13} aria-hidden="true" />
                             </button>
                         </span>
                     )}
 
-                    {/* Letti */}
-                    {minBeds !== null && minBeds > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 dark:bg-blue-950/40 text-scout-blue border border-blue-200/80 dark:border-blue-800/50">
-                            <BedDouble size={12} />
-                            <span>≥ {minBeds} letti</span>
-                            <button
-                                type="button"
-                                onClick={() => { setMinBeds(null); setHasBeds(false); }}
-                                className="p-0.5 hover:bg-blue-200/50 rounded-full cursor-pointer"
-                                aria-label="Rimuovi filtro letti minimi"
-                            >
-                                <X size={12} />
-                            </button>
-                        </span>
-                    )}
-                    {hasBeds && (minBeds === null || minBeds === 0) && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 dark:bg-blue-950/40 text-scout-blue border border-blue-200/80 dark:border-blue-800/50">
-                            <BedDouble size={12} />
+                    {(applied.overnightMode === 'beds' || applied.hasBeds) && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-blue-50 dark:bg-blue-950/50 text-blue-900 dark:text-blue-200 border border-blue-300 dark:border-blue-700">
+                            <BedDouble size={13} aria-hidden="true" />
                             <span>Posti letto</span>
                             <button
                                 type="button"
-                                onClick={() => setHasBeds(false)}
-                                className="p-0.5 hover:bg-blue-200/50 rounded-full cursor-pointer"
+                                onClick={() =>
+                                    setApplied((p) => ({
+                                        ...p,
+                                        overnightMode: 'any',
+                                        hasBeds: false,
+                                        minBeds: null,
+                                        page: 1,
+                                    }))
+                                }
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-blue-200/70 dark:hover:bg-blue-800/60 rounded-full cursor-pointer"
                                 aria-label="Rimuovi filtro posti letto"
                             >
-                                <X size={12} />
+                                <X size={13} aria-hidden="true" />
                             </button>
                         </span>
                     )}
 
-                    {/* Spazio tende */}
-                    {hasTents && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/50">
-                            <Tent size={12} />
+                    {(applied.overnightMode === 'accantonamento' || applied.hasAccantonamento) && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
+                            <HomeIcon size={13} aria-hidden="true" />
+                            <span>Al coperto (accantonamento)</span>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setApplied((p) => ({
+                                        ...p,
+                                        overnightMode: 'any',
+                                        hasAccantonamento: false,
+                                        minAccantonamento: null,
+                                        page: 1,
+                                    }))
+                                }
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-amber-200/70 dark:hover:bg-amber-800/60 rounded-full cursor-pointer"
+                                aria-label="Rimuovi filtro accantonamento al coperto"
+                            >
+                                <X size={13} aria-hidden="true" />
+                            </button>
+                        </span>
+                    )}
+
+                    {(applied.overnightMode === 'tents' || applied.hasTents) && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/50 text-scout-green-dark dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700">
+                            <Tent size={13} aria-hidden="true" />
                             <span>Spazio tende</span>
                             <button
                                 type="button"
-                                onClick={() => setHasTents(false)}
-                                className="p-0.5 hover:bg-emerald-200/50 rounded-full cursor-pointer"
+                                onClick={() =>
+                                    setApplied((p) => ({
+                                        ...p,
+                                        overnightMode: 'any',
+                                        hasTents: false,
+                                        page: 1,
+                                    }))
+                                }
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-emerald-200/70 dark:hover:bg-emerald-800/60 rounded-full cursor-pointer"
                                 aria-label="Rimuovi filtro spazio tende"
                             >
-                                <X size={12} />
+                                <X size={13} aria-hidden="true" />
                             </button>
                         </span>
                     )}
 
-                    {/* Accantonamento */}
-                    {minAccantonamento !== null && minAccantonamento > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/50">
-                            <HomeIcon size={12} />
-                            <span>≥ {minAccantonamento} a terra</span>
-                            <button
-                                type="button"
-                                onClick={() => { setMinAccantonamento(null); setHasAccantonamento(false); }}
-                                className="p-0.5 hover:bg-amber-200/50 rounded-full cursor-pointer"
-                                aria-label="Rimuovi filtro accantonamento"
-                            >
-                                <X size={12} />
-                            </button>
-                        </span>
-                    )}
-                    {hasAccantonamento && (minAccantonamento === null || minAccantonamento === 0) && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/50">
-                            <HomeIcon size={12} />
-                            <span>Accantonamento</span>
-                            <button
-                                type="button"
-                                onClick={() => setHasAccantonamento(false)}
-                                className="p-0.5 hover:bg-amber-200/50 rounded-full cursor-pointer"
-                                aria-label="Rimuovi filtro accantonamento"
-                            >
-                                <X size={12} />
-                            </button>
-                        </span>
-                    )}
-
-                    {/* Servizi */}
-                    {hasEquippedKitchen && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-250 dark:border-gray-600">
-                            <Utensils size={12} />
+                    {applied.hasEquippedKitchen && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-600">
+                            <Utensils size={13} aria-hidden="true" />
                             <span>Cucina attrezzata</span>
-                            <button type="button" onClick={() => setHasEquippedKitchen(false)} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer">
-                                <X size={12} />
-                            </button>
-                        </span>
-                    )}
-                    {hasGreenSpace && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-250 dark:border-gray-600">
-                            <Trees size={12} />
-                            <span>Spazio verde</span>
-                            <button type="button" onClick={() => setHasGreenSpace(false)} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer">
-                                <X size={12} />
-                            </button>
-                        </span>
-                    )}
-                    {hasWaterPoints && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-250 dark:border-gray-600">
-                            <Droplets size={12} />
-                            <span>Punti d'acqua</span>
-                            <button type="button" onClick={() => setHasWaterPoints(false)} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer">
-                                <X size={12} />
-                            </button>
-                        </span>
-                    )}
-                    {hasHeating && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-250 dark:border-gray-600">
-                            <Flame size={12} />
-                            <span>Riscaldato</span>
-                            <button type="button" onClick={() => setHasHeating(false)} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer">
-                                <X size={12} />
-                            </button>
-                        </span>
-                    )}
-                    {hasDisabledAccess && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-250 dark:border-gray-600">
-                            <Accessibility size={12} />
-                            <span>Accesso disabili</span>
-                            <button type="button" onClick={() => setHasDisabledAccess(false)} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer">
-                                <X size={12} />
-                            </button>
-                        </span>
-                    )}
-                    {hasPoles && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-250 dark:border-gray-600">
-                            <span>Pali da costruzione</span>
-                            <button type="button" onClick={() => setHasPoles(false)} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer">
-                                <X size={12} />
+                            <button
+                                type="button"
+                                onClick={() => setApplied((p) => ({ ...p, hasEquippedKitchen: false, page: 1 }))}
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer"
+                                aria-label="Rimuovi filtro cucina attrezzata"
+                            >
+                                <X size={13} aria-hidden="true" />
                             </button>
                         </span>
                     )}
 
-                    {/* Branche */}
-                    {selectedBranches.map(b => (
-                        <span key={b} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-250 dark:border-gray-600">
+                    {applied.hasHeating && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-600">
+                            <Flame size={13} aria-hidden="true" />
+                            <span>Riscaldamento</span>
+                            <button
+                                type="button"
+                                onClick={() => setApplied((p) => ({ ...p, hasHeating: false, page: 1 }))}
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer"
+                                aria-label="Rimuovi filtro riscaldamento"
+                            >
+                                <X size={13} aria-hidden="true" />
+                            </button>
+                        </span>
+                    )}
+
+                    {applied.hasWaterPoints && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-600">
+                            <Droplets size={13} aria-hidden="true" />
+                            <span>Acqua potabile</span>
+                            <button
+                                type="button"
+                                onClick={() => setApplied((p) => ({ ...p, hasWaterPoints: false, page: 1 }))}
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer"
+                                aria-label="Rimuovi filtro acqua potabile"
+                            >
+                                <X size={13} aria-hidden="true" />
+                            </button>
+                        </span>
+                    )}
+
+                    {applied.hasGreenSpace && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-600">
+                            <Trees size={13} aria-hidden="true" />
+                            <span>Spazio verde</span>
+                            <button
+                                type="button"
+                                onClick={() => setApplied((p) => ({ ...p, hasGreenSpace: false, page: 1 }))}
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer"
+                                aria-label="Rimuovi filtro spazio verde"
+                            >
+                                <X size={13} aria-hidden="true" />
+                            </button>
+                        </span>
+                    )}
+
+                    {applied.hasDisabledAccess && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-600">
+                            <Accessibility size={13} aria-hidden="true" />
+                            <span>Accesso disabili</span>
+                            <button
+                                type="button"
+                                onClick={() => setApplied((p) => ({ ...p, hasDisabledAccess: false, page: 1 }))}
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer"
+                                aria-label="Rimuovi filtro accesso disabili"
+                            >
+                                <X size={13} aria-hidden="true" />
+                            </button>
+                        </span>
+                    )}
+
+                    {applied.hasPoles && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-600">
+                            <span>Pali da costruzione</span>
+                            <button
+                                type="button"
+                                onClick={() => setApplied((p) => ({ ...p, hasPoles: false, page: 1 }))}
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer"
+                                aria-label="Rimuovi filtro pali da costruzione"
+                            >
+                                <X size={13} aria-hidden="true" />
+                            </button>
+                        </span>
+                    )}
+
+                    {applied.selectedBranches.map((b) => (
+                        <span
+                            key={b}
+                            className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-600"
+                        >
                             <span>Branca {b}</span>
-                            <button type="button" onClick={() => setSelectedBranches(selectedBranches.filter(i => i !== b))} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer">
-                                <X size={12} />
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setApplied((p) => ({
+                                        ...p,
+                                        selectedBranches: p.selectedBranches.filter((x) => x !== b),
+                                        page: 1,
+                                    }))
+                                }
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer"
+                                aria-label={`Rimuovi filtro branca ${b}`}
+                            >
+                                <X size={13} aria-hidden="true" />
                             </button>
                         </span>
                     ))}
 
-                    {/* Pulsante Azzera Tutti */}
+                    {applied.selectedActivities.map((act) => (
+                        <span
+                            key={act}
+                            className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-600"
+                        >
+                            <span>{act}</span>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setApplied((p) => ({
+                                        ...p,
+                                        selectedActivities: p.selectedActivities.filter((x) => x !== act),
+                                        page: 1,
+                                    }))
+                                }
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer"
+                                aria-label={`Rimuovi filtro attività ${act}`}
+                            >
+                                <X size={13} aria-hidden="true" />
+                            </button>
+                        </span>
+                    ))}
+
+                    {applied.selectedStaleness.map((lvl) => {
+                        const lbl = STALENESS_LEVELS.find((s) => s.level === lvl)?.label || `Stato ${lvl}`;
+                        return (
+                            <span
+                                key={lvl}
+                                className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-600"
+                            >
+                                <span>{lbl}</span>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setApplied((p) => ({
+                                            ...p,
+                                            selectedStaleness: p.selectedStaleness.filter((x) => x !== lvl),
+                                            page: 1,
+                                        }))
+                                    }
+                                    className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-600 rounded-full cursor-pointer"
+                                    aria-label={`Rimuovi filtro stato dati ${lbl}`}
+                                >
+                                    <X size={13} aria-hidden="true" />
+                                </button>
+                            </span>
+                        );
+                    })}
+
+                    {applied.includeCandidates && (
+                        <span className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
+                            <HelpCircle size={13} aria-hidden="true" />
+                            <span>Include candidati da confermare</span>
+                            <button
+                                type="button"
+                                onClick={() => setApplied((p) => ({ ...p, includeCandidates: false, page: 1 }))}
+                                className="min-w-[24px] min-h-[24px] flex items-center justify-center hover:bg-amber-200/70 dark:hover:bg-amber-800/60 rounded-full cursor-pointer"
+                                aria-label="Rimuovi opzione candidati con dati da confermare"
+                            >
+                                <X size={13} aria-hidden="true" />
+                            </button>
+                        </span>
+                    )}
+
                     <button
                         type="button"
                         onClick={resetAllFilters}
-                        className="text-xs text-red-600 dark:text-red-400 font-bold hover:underline ml-1 cursor-pointer"
+                        className="text-xs text-red-700 dark:text-red-300 font-bold hover:underline px-2 py-1 cursor-pointer min-h-[32px]"
                     >
                         Azzera tutti
                     </button>
                 </div>
             )}
 
-            {/* Barra Risultati & Switcher Elenco/Mappa (Unificata su riga unica orizzontale) */}
-            <div className="flex flex-row justify-between items-center gap-2 pt-1">
-                {/* Conteggio Risultati */}
-                <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-gray-700 dark:text-gray-300 min-w-0">
-                    <span className="w-2 h-2 rounded-full bg-scout-green shrink-0 animate-pulse" />
-                    <span className="truncate">
-                        {filteredLocations.length} {filteredLocations.length === 1 ? 'luogo' : 'luoghi'}
-                        <span className="hidden sm:inline"> · {locationsWithCoordsCount} sulla mappa</span>
-                    </span>
-                    {locationsWithoutCoordsCount > 0 && (
-                        <span className="text-gray-400 dark:text-gray-500 font-normal hidden md:inline">
-                            ({locationsWithoutCoordsCount} senza coordinate)
-                        </span>
+            {/* Barra Risultati Onesta + Switch Elenco/Mappa */}
+            <div ref={resultsSectionRef} className="flex flex-wrap justify-between items-center gap-3 pt-1">
+                <div className="space-y-0.5 min-w-0">
+                    <h2 className="text-sm sm:text-base font-extrabold text-gray-900 dark:text-white flex items-center gap-2">
+                        {isLoading ? (
+                            <span>Ricerca in corso...</span>
+                        ) : loadError ? (
+                            <span className="text-red-700 dark:text-red-300">Catalogo non raggiungibile</span>
+                        ) : offlineNoCache ? (
+                            <span className="text-amber-900 dark:text-amber-200">Catalogo non disponibile offline</span>
+                        ) : totalCount === 0 ? (
+                            <span>0 luoghi corrispondenti</span>
+                        ) : applied.viewMode === 'list' ? (
+                            <span>
+                                Mostrati {rangeStart}–{rangeEnd} di {totalCount}{' '}
+                                {totalCount === 1 ? 'luogo trovato' : 'luoghi trovati'}
+                            </span>
+                        ) : (
+                            <span>
+                                {totalCount} {totalCount === 1 ? 'luogo trovato' : 'luoghi trovati'} · {mappedVerifiedCount} pin su mappa
+                            </span>
+                        )}
+                    </h2>
+
+                    {!isLoading && !loadError && !offlineNoCache && totalCount > 0 && (
+                        <p className="text-xs text-gray-700 dark:text-gray-300 font-medium">
+                            {applied.includeCandidates && candidateCount > 0
+                                ? `${confirmedCount} corrispondenze certe · ${candidateCount} candidati con dati da confermare`
+                                : `${confirmedCount} ${confirmedCount === 1 ? 'corrispondenza certa' : 'corrispondenze certe'}`}
+                            {!applied.includeCandidates && candidateAvailableCount > 0 && (
+                                <>
+                                    {' · '}
+                                    <button
+                                        type="button"
+                                        onClick={() => setApplied((p) => ({ ...p, includeCandidates: true, page: 1 }))}
+                                        className="text-scout-green-dark dark:text-emerald-300 font-bold underline hover:opacity-80 cursor-pointer"
+                                    >
+                                        + {candidateAvailableCount} con dati da confermare
+                                    </button>
+                                </>
+                            )}
+                            {applied.viewMode === 'list' && unmappedCount > 0 && (
+                                <span> · {mappedVerifiedCount} con posizione verificata su mappa</span>
+                            )}
+                        </p>
                     )}
                 </div>
 
-                {/* Controllo Segmentato Elenco / Mappa */}
-                <div className="inline-flex bg-gray-150 dark:bg-gray-750 p-1 rounded-xl shrink-0 border border-gray-200/80 dark:border-gray-700/80">
+                {/* Switch Elenco / Mappa condividendo gli stessi filtri */}
+                <div
+                    role="group"
+                    aria-label="Modalità visualizzazione risultati"
+                    className="inline-flex bg-gray-200/80 dark:bg-gray-750 p-1 rounded-xl shrink-0 border border-gray-300 dark:border-gray-600"
+                >
                     <button
                         type="button"
-                        onClick={() => setViewMode('list')}
+                        onClick={() => setApplied((p) => ({ ...p, viewMode: 'list' }))}
                         className={cn(
-                            "px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[34px] sm:min-h-[38px]",
-                            viewMode === 'list'
-                                ? "bg-white dark:bg-gray-850 text-scout-green-dark dark:text-emerald-300 shadow-xs font-black"
-                                : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
+                            'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[40px]',
+                            applied.viewMode === 'list'
+                                ? 'bg-white dark:bg-gray-850 text-scout-green-dark dark:text-emerald-300 shadow-xs font-black'
+                                : 'text-gray-700 dark:text-gray-200 hover:text-gray-950'
                         )}
-                        aria-pressed={viewMode === 'list'}
+                        aria-pressed={applied.viewMode === 'list'}
                     >
-                        <List size={14} />
+                        <List size={15} aria-hidden="true" />
                         <span>Elenco</span>
                     </button>
 
                     <button
                         type="button"
-                        onClick={() => setViewMode('map')}
+                        onClick={() => setApplied((p) => ({ ...p, viewMode: 'map' }))}
                         className={cn(
-                            "px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[34px] sm:min-h-[38px]",
-                            viewMode === 'map'
-                                ? "bg-white dark:bg-gray-850 text-scout-green-dark dark:text-emerald-300 shadow-xs font-black"
-                                : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
+                            'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[40px]',
+                            applied.viewMode === 'map'
+                                ? 'bg-white dark:bg-gray-850 text-scout-green-dark dark:text-emerald-300 shadow-xs font-black'
+                                : 'text-gray-700 dark:text-gray-200 hover:text-gray-950'
                         )}
-                        aria-pressed={viewMode === 'map'}
+                        aria-pressed={applied.viewMode === 'map'}
                     >
-                        <MapIcon size={14} />
+                        <MapIcon size={15} aria-hidden="true" />
                         <span>Mappa</span>
                     </button>
                 </div>
             </div>
 
-            {/* Contenuto: Elenco Schede oppure Mappa */}
-            {viewMode === 'list' ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 lg:gap-5 w-full min-w-0 max-w-full">
-                    {(currentUser ? filteredLocations : filteredLocations.slice(0, 5)).map((location) => (
-                        <LocationCard 
-                            key={location.id} 
-                            location={location} 
-                            unreadModificationsCount={getUnreadCount(location)} 
+            {/* ========================================================================= */}
+            {/* QUATTRO STATI DISTINTI: OFFLINE · ERRORE · QUERY ZERO · FILTRI STRETTI   */}
+            {/* ========================================================================= */}
+            {offlineNoCache ? (
+                <div
+                    role="alert"
+                    className="flex flex-col items-center justify-center py-12 px-4 text-center bg-amber-50 dark:bg-amber-950/30 rounded-3xl border border-amber-300 dark:border-amber-700 space-y-4"
+                >
+                    <div className="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center text-amber-800 dark:text-amber-300">
+                        <WifiOff size={28} aria-hidden="true" />
+                    </div>
+                    <div className="max-w-md space-y-1.5">
+                        <h3 className="text-lg font-black text-amber-950 dark:text-amber-100">
+                            Sei offline senza copia salvata
+                        </h3>
+                        <p className="text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+                            Non c'è connessione e il catalogo pubblico non è stato salvato in precedenza su questo dispositivo. I tuoi criteri di ricerca sono stati mantenuti.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => fetchActiveView(applied)}
+                        className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-scout-green text-white text-sm font-bold hover:bg-scout-green-dark transition-colors cursor-pointer"
+                    >
+                        <RefreshCw size={15} aria-hidden="true" />
+                        <span>Riprova</span>
+                    </button>
+                </div>
+            ) : loadError ? (
+                <div
+                    role="alert"
+                    className="flex flex-col items-center justify-center py-12 px-4 text-center bg-red-50 dark:bg-red-950/25 rounded-3xl border border-red-300 dark:border-red-700 space-y-4"
+                >
+                    <div className="w-14 h-14 rounded-2xl bg-red-100 dark:bg-red-900/50 flex items-center justify-center text-red-700 dark:text-red-300">
+                        <AlertTriangle size={28} aria-hidden="true" />
+                    </div>
+                    <div className="max-w-md space-y-1.5">
+                        <h3 className="text-lg font-black text-red-950 dark:text-red-100">
+                            Errore di connessione al catalogo
+                        </h3>
+                        <p className="text-xs sm:text-sm text-red-800 dark:text-red-200">
+                            {loadError} I tuoi filtri e la ricerca attuale sono rimasti intatti.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => fetchActiveView(applied)}
+                        className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-scout-green text-white text-sm font-bold hover:bg-scout-green-dark transition-colors cursor-pointer"
+                    >
+                        <RefreshCw size={15} aria-hidden="true" />
+                        <span>Riprova</span>
+                    </button>
+                </div>
+            ) : isLoading && displayedItems.length === 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {[1, 2, 3, 4, 5, 6].map((idx) => (
+                        <div
+                            key={idx}
+                            className="h-52 rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 animate-pulse p-5"
                         />
                     ))}
-
-                    {/* Invito alla registrazione per utenti non autenticati */}
-                    {!currentUser && filteredLocations.length > 5 && (
-                        <div className="col-span-full mt-6 p-7 bg-white dark:bg-gray-800 rounded-3xl border-2 border-dashed border-scout-green/30 text-center space-y-3.5 shadow-xs">
-                            <div className="bg-emerald-50 dark:bg-emerald-950/40 text-scout-green dark:text-emerald-400 w-12 h-12 rounded-2xl flex items-center justify-center mx-auto">
-                                <Plus size={24} />
-                            </div>
-                            <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
-                                Vuoi visualizzare tutti i luoghi?
-                            </h3>
-                            <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 max-w-md mx-auto">
-                                Accedi o crea un account gratuito per consultare l'intero catalogo di {locations.length} strutture scout, recensioni e numeri di custodi verificati.
-                            </p>
-                            <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-1">
-                                <Link to="/register" className="bg-scout-green hover:bg-scout-green-dark text-white px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-xs transition-all">
-                                    Registrati gratuitamente
-                                </Link>
-                                <Link to="/login" className="bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm hover:bg-gray-200 dark:hover:bg-gray-600 transition-all">
-                                    Accedi
-                                </Link>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Errore di rete / caricamento catalogo (distinto da Zero Risultati) */}
-                    {loadError && (
-                        <div role="alert" className="col-span-full flex flex-col items-center justify-center py-12 px-4 text-center bg-red-50/70 dark:bg-red-950/20 rounded-3xl border border-red-200 dark:border-red-800/60 space-y-4">
-                            <div className="w-14 h-14 rounded-2xl bg-red-100 dark:bg-red-900/40 flex items-center justify-center text-red-600 dark:text-red-400">
-                                <AlertTriangle size={28} />
-                            </div>
-                            <div className="max-w-md space-y-1">
-                                <h3 className="text-lg font-bold text-red-900 dark:text-red-200">
-                                    Errore di caricamento
-                                </h3>
-                                <p className="text-xs sm:text-sm text-red-700 dark:text-red-300">
-                                    {loadError}
-                                </p>
-                            </div>
+                </div>
+            ) : totalCount === 0 && applied.searchTerm.trim() !== '' ? (
+                /* Stato 3: QUERY TESTUALE ZERO RISULTATI */
+                <div className="flex flex-col items-center justify-center py-14 px-4 text-center bg-white dark:bg-gray-800 rounded-3xl border border-gray-250 dark:border-gray-700 space-y-4">
+                    <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-700 flex items-center justify-center text-gray-600 dark:text-gray-300">
+                        <Search size={28} aria-hidden="true" />
+                    </div>
+                    <div className="max-w-lg space-y-1.5">
+                        <h3 className="text-lg font-black text-gray-900 dark:text-white">
+                            Nessun luogo trovato per “{applied.searchTerm.trim()}”
+                        </h3>
+                        <p className="text-xs sm:text-sm text-gray-700 dark:text-gray-300">
+                            Verifica l'ortografia o rimuovi solo la parola cercata: zona e altri filtri resteranno selezionati.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2.5 justify-center pt-1">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setRawSearchTerm('');
+                                setApplied((p) => ({ ...p, searchTerm: '', page: 1 }));
+                            }}
+                            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white text-sm font-bold cursor-pointer"
+                        >
+                            Cancella la ricerca
+                        </button>
+                        {!applied.includeCandidates && candidateAvailableCount > 0 && (
                             <button
                                 type="button"
-                                onClick={() => loadCatalog(true)}
-                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-scout-green text-white text-xs font-bold hover:bg-scout-green-dark transition-all cursor-pointer"
+                                onClick={() => setApplied((p) => ({ ...p, includeCandidates: true, page: 1 }))}
+                                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-100 dark:bg-amber-950/50 text-amber-950 dark:text-amber-200 border border-amber-300 dark:border-amber-700 text-sm font-bold cursor-pointer"
                             >
-                                <RefreshCw size={14} />
-                                Riprova
+                                Mostra {candidateAvailableCount} candidati da confermare
                             </button>
-                        </div>
-                    )}
+                        )}
+                        <button
+                            type="button"
+                            onClick={resetAllFilters}
+                            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-sm font-bold hover:bg-gray-200 dark:hover:bg-gray-600 cursor-pointer"
+                        >
+                            Azzera tutti i filtri
+                        </button>
+                    </div>
+                </div>
+            ) : totalCount === 0 ? (
+                /* Stato 4: FILTRI TROPPO STRETTI (con correzioni mirate senza ripartire da capo) */
+                <div className="flex flex-col items-center justify-center py-14 px-4 text-center bg-white dark:bg-gray-800 rounded-3xl border border-gray-250 dark:border-gray-700 space-y-4">
+                    <div className="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-950/50 flex items-center justify-center text-amber-800 dark:text-amber-300">
+                        <SlidersHorizontal size={26} aria-hidden="true" />
+                    </div>
+                    <div className="max-w-lg space-y-1.5">
+                        <h3 className="text-lg font-black text-gray-900 dark:text-white">
+                            Nessun luogo corrisponde a tutti i filtri attivi
+                        </h3>
+                        <p className="text-xs sm:text-sm text-gray-700 dark:text-gray-300">
+                            {candidateAvailableCount > 0 && !applied.includeCandidates
+                                ? `Esistono ${candidateAvailableCount} strutture compatibili ma con alcuni dati non ancora confermati (es. letti o riscaldamento non indicati).`
+                                : 'Prova ad allargare uno specifico requisito senza perdere tutta la ricerca.'}
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2.5 justify-center pt-1">
+                        {!applied.includeCandidates && candidateAvailableCount > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setApplied((p) => ({ ...p, includeCandidates: true, page: 1 }))}
+                                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white text-sm font-bold cursor-pointer"
+                            >
+                                Mostra {candidateAvailableCount} candidati da confermare
+                            </button>
+                        )}
+                        {applied.hasHeating && (
+                            <button
+                                type="button"
+                                onClick={() => setApplied((p) => ({ ...p, hasHeating: false, page: 1 }))}
+                                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 border border-gray-300 dark:border-gray-600 text-xs sm:text-sm font-bold cursor-pointer"
+                            >
+                                Togli “Riscaldamento”
+                            </button>
+                        )}
+                        {applied.hasEquippedKitchen && (
+                            <button
+                                type="button"
+                                onClick={() => setApplied((p) => ({ ...p, hasEquippedKitchen: false, page: 1 }))}
+                                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 border border-gray-300 dark:border-gray-600 text-xs sm:text-sm font-bold cursor-pointer"
+                            >
+                                Togli “Cucina attrezzata”
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => openFiltersModalWithTab('services')}
+                            className="min-h-[44px] px-4 py-2.5 rounded-xl border border-scout-green text-scout-green-dark dark:text-emerald-300 text-sm font-bold hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer"
+                        >
+                            Modifica filtri
+                        </button>
+                        <button
+                            type="button"
+                            onClick={resetAllFilters}
+                            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-sm font-bold hover:bg-gray-200 dark:hover:bg-gray-600 cursor-pointer"
+                        >
+                            Azzera tutti
+                        </button>
+                    </div>
+                </div>
+            ) : applied.viewMode === 'list' ? (
+                /* CONTENUTO ELENCO PAGINATO */
+                <div className="space-y-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 lg:gap-5 w-full min-w-0 max-w-full">
+                        {displayedItems.map((location) => (
+                            <LocationCard
+                                key={location.id}
+                                location={location}
+                                unreadModificationsCount={getUnreadCount(location)}
+                            />
+                        ))}
+                    </div>
 
-                    {/* Stato Vuoto (Zero Risultati) */}
-                    {!loadError && !isLoadingLocations && filteredLocations.length === 0 && (
-                        <div className="col-span-full flex flex-col items-center justify-center py-16 px-4 text-center bg-white dark:bg-gray-800 rounded-3xl border border-gray-200 dark:border-gray-700 space-y-4">
-                            <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-750 flex items-center justify-center text-gray-400 dark:text-gray-500">
-                                <Search size={28} />
+                    {/* Paginazione Lato Server */}
+                    {totalPages > 1 && (
+                        <nav
+                            aria-label="Paginazione risultati"
+                            className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white dark:bg-gray-800 rounded-2xl p-3.5 border border-gray-250 dark:border-gray-700 shadow-2xs"
+                        >
+                            <div className="text-xs sm:text-sm font-bold text-gray-700 dark:text-gray-300">
+                                Pagina {applied.page} di {totalPages} · {totalCount} luoghi totali
                             </div>
-                            <div className="max-w-md space-y-1">
-                                <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
-                                    Nessun luogo corrisponde a tutti i criteri
-                                </h3>
-                                <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400">
-                                    Prova ad allargare la zona geografica o a rimuovere qualche filtro per visualizzare più candidati.
-                                </p>
-                            </div>
-                            <div className="flex flex-wrap gap-2.5 justify-center pt-2">
+
+                            <div className="flex flex-wrap items-center justify-center gap-2">
                                 <button
                                     type="button"
-                                    onClick={() => openFiltersModalWithTab('needs')}
-                                    className="px-4 py-2 rounded-xl bg-scout-green text-white text-xs font-bold hover:bg-scout-green-dark transition-all cursor-pointer"
+                                    disabled={applied.page <= 1 || isLoading}
+                                    onClick={() => goToPage(applied.page - 1)}
+                                    className="min-h-[44px] px-3.5 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-750 text-gray-800 dark:text-gray-100 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed hover:bg-gray-50 cursor-pointer"
                                 >
-                                    Modifica filtri
+                                    <ChevronLeft size={16} aria-hidden="true" />
+                                    <span>Pagina precedente</span>
                                 </button>
-                                {activeFiltersCount > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={resetAllFilters}
-                                        className="px-4 py-2 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-xs font-bold hover:bg-gray-200 dark:hover:bg-gray-650 transition-all cursor-pointer"
-                                    >
-                                        Azzera tutti i filtri
-                                    </button>
+
+                                {totalPages > 4 && (
+                                    <label className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 dark:text-gray-300">
+                                        <span>Vai a:</span>
+                                        <select
+                                            aria-label="Seleziona pagina risultati"
+                                            value={applied.page}
+                                            onChange={(e) => goToPage(Number(e.target.value))}
+                                            className="min-h-[44px] px-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 text-xs sm:text-sm font-bold cursor-pointer"
+                                        >
+                                            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pNum) => (
+                                                <option key={pNum} value={pNum}>
+                                                    Pag. {pNum}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
                                 )}
-                                <Link
-                                    to="/add"
-                                    className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-200 text-xs font-bold hover:border-scout-green transition-all"
+
+                                <button
+                                    type="button"
+                                    disabled={applied.page >= totalPages || isLoading}
+                                    onClick={() => goToPage(applied.page + 1)}
+                                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                                 >
-                                    + Aggiungi un nuovo luogo
-                                </Link>
+                                    <span>Pagina successiva</span>
+                                    <ChevronRight size={16} aria-hidden="true" />
+                                </button>
                             </div>
-                        </div>
+                        </nav>
                     )}
                 </div>
             ) : (
-                <div className="space-y-3">
-                    {locationsWithoutCoordsCount > 0 && (
-                        <div className="text-xs text-gray-500 dark:text-gray-400 bg-gray-100/70 dark:bg-gray-800 p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                            <span>
-                                {locationsWithoutCoordsCount} {locationsWithoutCoordsCount === 1 ? 'luogo non dispone di coordinate GPS precise ed è consultabile' : 'luoghi non dispongono di coordinate GPS precise e sono consultabili'} nell'elenco schede.
-                            </span>
-                        </div>
-                    )}
-                    <InteractiveMap locations={currentUser ? filteredLocations : filteredLocations.slice(0, 5)} />
-                </div>
+                /* CONTENUTO MAPPA CONDIVISO CON GLI STESSI FILTRI E CONTEGGI */
+                <InteractiveMap
+                    locations={displayedItems}
+                    totalMatchingCount={totalCount}
+                    mappedVerifiedCount={mappedVerifiedCount}
+                    unmappedCount={unmappedCount}
+                    onSwitchToList={() => setApplied((p) => ({ ...p, viewMode: 'list' }))}
+                />
             )}
 
-            {/* Transport Directory Modal (solo membri CoCa attiva) */}
-            {showTransportModal && isActiveGroupMember(currentUser) && (
-                <TransportModal onClose={() => setShowTransportModal(false)} />
-            )}
+            {/* Piè pagina discreto: Proponi luogo + Salvataggio pubblico offline opt-in */}
+            <footer className="pt-4 border-t border-gray-200 dark:border-gray-700 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-700 dark:text-gray-300">
+                <div className="flex flex-wrap items-center gap-3">
+                    <span>Conosci una base scout o un terreno mancante?</span>
+                    <Link
+                        to="/add"
+                        className="font-bold text-scout-green-dark dark:text-emerald-300 underline hover:opacity-80 py-1"
+                    >
+                        Proponi un nuovo luogo
+                    </Link>
+                </div>
+
+                {isOnline && (
+                    <button
+                        type="button"
+                        onClick={handleDownloadOfflineCatalog}
+                        disabled={savingOffline}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 font-bold inline-flex items-center gap-1.5 hover:border-scout-green cursor-pointer"
+                    >
+                        <Download size={14} aria-hidden="true" />
+                        <span>
+                            {savingOffline
+                                ? 'Salvataggio copia pubblica...'
+                                : hasOfflinePublicCache
+                                  ? `Aggiorna copia offline${offlineSavedAt ? ` (${offlineSavedAt})` : ''}`
+                                  : 'Salva catalogo pubblico offline'}
+                        </span>
+                    </button>
+                )}
+            </footer>
 
             {/* ========================================================================= */}
-            {/* PANNELLO FILTRI (DIALOG MODAL CON BOZZA DRAFT)                            */}
+            {/* DIALOG "ALTRI FILTRI" CON GESTIONE FOCUS, TAB ED ESCAPE                   */}
             {/* ========================================================================= */}
             {showFiltersModal && (
-                <div 
-                    className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs animate-in fade-in duration-150"
-                    onClick={() => setShowFiltersModal(false)}
+                <div
+                    className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs"
+                    onClick={() => closeFiltersModal(true)}
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby="filters-dialog-title"
                 >
-                    <div 
-                        className="bg-white dark:bg-gray-850 rounded-3xl w-full max-w-xl max-h-[92vh] flex flex-col shadow-2xl border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 overflow-hidden" 
-                        onClick={e => e.stopPropagation()}
+                    <div
+                        ref={modalContainerRef}
+                        className="bg-white dark:bg-gray-850 rounded-3xl w-full max-w-xl max-h-[90vh] flex flex-col shadow-2xl border border-gray-250 dark:border-gray-700 text-gray-900 dark:text-gray-100 overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
                     >
                         {/* Header Dialog */}
-                        <div className="flex justify-between items-center px-5 py-4 border-b border-gray-150 dark:border-gray-750">
+                        <div className="flex justify-between items-center px-5 py-4 border-b border-gray-200 dark:border-gray-700">
                             <div>
-                                <h2 id="filters-dialog-title" className="text-lg font-bold text-gray-900 dark:text-gray-100">
-                                    Filtra luoghi
+                                <h2 id="filters-dialog-title" className="text-lg font-black text-gray-900 dark:text-white">
+                                    Altri filtri
                                 </h2>
-                                <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">
-                                    Seleziona zona e requisiti del gruppo
+                                <p className="text-xs text-gray-600 dark:text-gray-300 font-medium">
+                                    Servizi avanzati, province e criteri aggiuntivi
                                 </p>
                             </div>
-                            <button 
-                                onClick={() => setShowFiltersModal(false)} 
-                                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-750 rounded-full text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer"
-                                aria-label="Chiudi finestra filtri"
+                            <button
+                                type="button"
+                                onClick={() => closeFiltersModal(true)}
+                                className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-750 rounded-full text-gray-700 dark:text-gray-200 cursor-pointer"
+                                aria-label="Chiudi finestra altri filtri"
                             >
-                                <X size={20} />
+                                <X size={20} aria-hidden="true" />
                             </button>
                         </div>
 
-                        {/* Schede di Navigazione Sezioni Filtri */}
-                        <div className="flex overflow-x-auto px-4 pt-2.5 pb-1 gap-1 border-b border-gray-100 dark:border-gray-750 no-scrollbar">
-                            <button
-                                type="button"
-                                onClick={() => setFilterModalTab('geography')}
-                                className={cn(
-                                    "px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5",
-                                    filterModalTab === 'geography'
-                                        ? "bg-scout-green text-white shadow-xs"
-                                        : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-750"
-                                )}
-                            >
-                                <MapPin size={13} />
-                                <span>Zona</span>
-                                {(draftRegions.length > 0 || draftProvinces.length > 0) && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
-                                )}
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setFilterModalTab('needs')}
-                                className={cn(
-                                    "px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5",
-                                    filterModalTab === 'needs'
-                                        ? "bg-scout-green text-white shadow-xs"
-                                        : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-750"
-                                )}
-                            >
-                                <BedDouble size={13} />
-                                <span>Partecipanti & Letti</span>
-                                {(draftParticipants || draftHasTents || draftHasBeds || draftMinBeds || draftHasAccantonamento || draftMinAccantonamento) && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
-                                )}
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setFilterModalTab('services')}
-                                className={cn(
-                                    "px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5",
-                                    filterModalTab === 'services'
-                                        ? "bg-scout-green text-white shadow-xs"
-                                        : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-750"
-                                )}
-                            >
-                                <Utensils size={13} />
-                                <span>Servizi</span>
-                                {(draftHasEquippedKitchen || draftHasGreenSpace || draftHasWaterPoints || draftHasHeating || draftHasDisabledAccess || draftHasPoles) && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
-                                )}
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setFilterModalTab('activities')}
-                                className={cn(
-                                    "px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5",
-                                    filterModalTab === 'activities'
-                                        ? "bg-scout-green text-white shadow-xs"
-                                        : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-750"
-                                )}
-                            >
-                                <span>⚜️ Branche</span>
-                                {(draftBranches.length > 0 || draftActivities.length > 0) && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
-                                )}
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setFilterModalTab('staleness')}
-                                className={cn(
-                                    "px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5",
-                                    filterModalTab === 'staleness'
-                                        ? "bg-scout-green text-white shadow-xs"
-                                        : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-750"
-                                )}
-                            >
-                                <Clock size={13} />
-                                <span>Stato Dati</span>
-                                {draftStaleness.length > 0 && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
-                                )}
-                            </button>
+                        {/* Tab Sezioni Modale */}
+                        <div
+                            role="tablist"
+                            aria-label="Categorie filtri"
+                            className="flex overflow-x-auto px-4 pt-2.5 pb-1.5 gap-1.5 border-b border-gray-200 dark:border-gray-700"
+                        >
+                            {[
+                                { id: 'services' as FilterModalTab, label: 'Servizi', icon: Utensils },
+                                { id: 'geography' as FilterModalTab, label: 'Zone e Province', icon: MapPin },
+                                { id: 'needs' as FilterModalTab, label: 'Pernottamento', icon: BedDouble },
+                                { id: 'activities' as FilterModalTab, label: 'Branche', icon: ShieldCheck },
+                                { id: 'staleness' as FilterModalTab, label: 'Stato dati', icon: Clock },
+                            ].map((t) => (
+                                <button
+                                    key={t.id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={filterModalTab === t.id}
+                                    onClick={() => setFilterModalTab(t.id)}
+                                    className={cn(
+                                        'min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5',
+                                        filterModalTab === t.id
+                                            ? 'bg-scout-green text-white shadow-xs'
+                                            : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-750'
+                                    )}
+                                >
+                                    <t.icon size={14} aria-hidden="true" />
+                                    <span>{t.label}</span>
+                                </button>
+                            ))}
                         </div>
 
-                        {/* Corpo Scrollabile del Modale */}
+                        {/* Corpo Scrollabile */}
                         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-                            {/* TAB 1: ZONA GEOGRAFICA */}
+                            {/* TAB SERVIZI */}
+                            {filterModalTab === 'services' && (
+                                <div className="space-y-4">
+                                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300">
+                                        Dotazioni e Servizi della Struttura
+                                    </h3>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        {[
+                                            { label: 'Cucina attrezzata', val: draft.hasEquippedKitchen, key: 'hasEquippedKitchen' as const, icon: Utensils },
+                                            { label: 'Riscaldamento', val: draft.hasHeating, key: 'hasHeating' as const, icon: Flame },
+                                            { label: "Punti d'acqua potabile", val: draft.hasWaterPoints, key: 'hasWaterPoints' as const, icon: Droplets },
+                                            { label: 'Spazio verde / Prato', val: draft.hasGreenSpace, key: 'hasGreenSpace' as const, icon: Trees },
+                                            { label: 'Accesso disabili', val: draft.hasDisabledAccess, key: 'hasDisabledAccess' as const, icon: Accessibility },
+                                            { label: 'Pali da costruzione', val: draft.hasPoles, key: 'hasPoles' as const, icon: ShieldCheck },
+                                        ].map((serv) => (
+                                            <button
+                                                key={serv.label}
+                                                type="button"
+                                                aria-pressed={Boolean(serv.val)}
+                                                onClick={() => setDraft({ ...draft, [serv.key]: !serv.val })}
+                                                className={cn(
+                                                    'min-h-[44px] p-3 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-between transition-colors cursor-pointer text-left',
+                                                    serv.val
+                                                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-scout-green text-scout-green-dark dark:text-emerald-200'
+                                                        : 'bg-white dark:bg-gray-750 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-100 hover:border-gray-400'
+                                                )}
+                                            >
+                                                <span className="flex items-center gap-2">
+                                                    <serv.icon size={16} className="shrink-0" aria-hidden="true" />
+                                                    <span>{serv.label}</span>
+                                                </span>
+                                                {serv.val && <Check size={15} className="text-scout-green-dark dark:text-emerald-300 shrink-0" aria-hidden="true" />}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* TAB GEOGRAFIA MULTIPLA (con province canoniche deduplicate) */}
                             {filterModalTab === 'geography' && (
                                 <div className="space-y-4">
                                     <div>
                                         <div className="flex justify-between items-center mb-2">
-                                            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                                                Regione
+                                            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300">
+                                                Regioni (selezione multipla)
                                             </h3>
-                                            {draftRegions.length > 0 && (
-                                                <button 
-                                                    type="button" 
-                                                    onClick={() => setDraftRegions([])} 
-                                                    className="text-xs text-red-500 hover:underline font-bold cursor-pointer"
+                                            {draft.selectedRegions.length > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDraft({ ...draft, selectedRegions: [] })}
+                                                    className="text-xs text-red-700 dark:text-red-300 hover:underline font-bold cursor-pointer"
                                                 >
-                                                    Deseleziona tutte ({draftRegions.length})
+                                                    Deseleziona tutte
                                                 </button>
                                             )}
                                         </div>
-                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto p-1 border border-gray-150 dark:border-gray-700/60 rounded-xl bg-gray-50/50 dark:bg-gray-800/40">
-                                            {ITALIAN_REGIONS.map(region => {
-                                                const isSelected = draftRegions.includes(region);
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-44 overflow-y-auto p-1.5 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-800">
+                                            {ITALIAN_REGIONS.map((region) => {
+                                                const isSelected = draft.selectedRegions.includes(region);
                                                 return (
                                                     <button
                                                         key={region}
                                                         type="button"
+                                                        aria-pressed={isSelected}
                                                         onClick={() => toggleDraftRegion(region)}
                                                         className={cn(
-                                                            "flex items-center gap-2 p-2 rounded-lg text-xs font-bold border transition-all text-left cursor-pointer",
+                                                            'min-h-[38px] flex items-center gap-2 p-2 rounded-lg text-xs font-bold border text-left cursor-pointer',
                                                             isSelected
-                                                                ? "bg-emerald-50 dark:bg-emerald-950/40 border-scout-green text-scout-green-dark dark:text-emerald-300"
-                                                                : "bg-white dark:bg-gray-750 border-gray-200 dark:border-gray-650 text-gray-700 dark:text-gray-300 hover:border-gray-300"
+                                                                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-scout-green text-scout-green-dark dark:text-emerald-200'
+                                                                : 'bg-white dark:bg-gray-750 border-gray-250 dark:border-gray-600 text-gray-800 dark:text-gray-200'
                                                         )}
                                                     >
-                                                        <div className={cn(
-                                                            "w-3.5 h-3.5 rounded-md border flex items-center justify-center shrink-0",
-                                                            isSelected ? "bg-scout-green border-scout-green text-white" : "border-gray-300 dark:border-gray-500"
-                                                        )}>
-                                                            {isSelected && <Check size={10} />}
-                                                        </div>
                                                         <span className="truncate">{region}</span>
                                                     </button>
                                                 );
@@ -1376,70 +1650,49 @@ export default function Home({ defaultView }: HomeProps) {
 
                                     <div>
                                         <div className="flex justify-between items-center mb-2">
-                                            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                                                Provincia
+                                            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300">
+                                                Province (codice canonico)
                                             </h3>
-                                            {draftProvinces.length > 0 && (
-                                                <button 
-                                                    type="button" 
-                                                    onClick={() => setDraftProvinces([])} 
-                                                    className="text-xs text-red-500 hover:underline font-bold cursor-pointer"
-                                                >
-                                                    Resetta ({draftProvinces.length})
-                                                </button>
-                                            )}
-                                        </div>
-
-                                        {/* Ricerca Provincia */}
-                                        <div className="relative mb-2">
-                                            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                                            <input
-                                                type="text"
-                                                placeholder={draftRegions.length > 0 ? "Filtra province selezionate..." : "Cerca provincia (es. Bari, Roma)..."}
-                                                value={draftProvinceSearch}
-                                                onChange={(e) => setDraftProvinceSearch(e.target.value)}
-                                                className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-gray-50 dark:bg-gray-750 border border-gray-200 dark:border-gray-650 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-1 focus:ring-scout-green"
-                                            />
-                                            {draftProvinceSearch && (
+                                            {draft.selectedProvinces.length > 0 && (
                                                 <button
                                                     type="button"
-                                                    onClick={() => setDraftProvinceSearch('')}
-                                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5"
+                                                    onClick={() => setDraft({ ...draft, selectedProvinces: [] })}
+                                                    className="text-xs text-red-700 dark:text-red-300 hover:underline font-bold cursor-pointer"
                                                 >
-                                                    <X size={12} />
+                                                    Resetta
                                                 </button>
                                             )}
                                         </div>
-
-                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-44 overflow-y-auto p-1 border border-gray-150 dark:border-gray-700/60 rounded-xl bg-gray-50/50 dark:bg-gray-800/40">
-                                            {filteredDraftProvinces.map(prov => {
-                                                const isSelected = draftProvinces.includes(prov);
-                                                const code = PROVINCE_TO_CODE[prov];
+                                        <input
+                                            type="text"
+                                            aria-label="Cerca provincia per nome o sigla"
+                                            placeholder="Cerca provincia o sigla (es. Roma, RM, Bari, BA)..."
+                                            value={draftProvinceSearch}
+                                            onChange={(e) => setDraftProvinceSearch(e.target.value)}
+                                            className="w-full h-10 px-3 mb-2 text-xs rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100"
+                                        />
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-44 overflow-y-auto p-1.5 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-800">
+                                            {filteredDraftProvinces.map((prov) => {
+                                                const isSelected = draft.selectedProvinces.includes(prov);
                                                 return (
                                                     <button
                                                         key={prov}
                                                         type="button"
+                                                        aria-pressed={isSelected}
                                                         onClick={() => {
-                                                            if (draftProvinces.includes(prov)) {
-                                                                setDraftProvinces(draftProvinces.filter(p => p !== prov));
-                                                            } else {
-                                                                setDraftProvinces([...draftProvinces, prov]);
-                                                            }
+                                                            const next = isSelected
+                                                                ? draft.selectedProvinces.filter((p) => p !== prov)
+                                                                : [...draft.selectedProvinces, prov];
+                                                            setDraft({ ...draft, selectedProvinces: next });
                                                         }}
                                                         className={cn(
-                                                            "flex items-center gap-1.5 p-2 rounded-lg text-xs font-bold border transition-all text-left cursor-pointer",
+                                                            'min-h-[38px] flex items-center gap-1.5 p-2 rounded-lg text-xs font-bold border text-left cursor-pointer',
                                                             isSelected
-                                                                ? "bg-emerald-50 dark:bg-emerald-950/40 border-scout-green text-scout-green-dark dark:text-emerald-300"
-                                                                : "bg-white dark:bg-gray-750 border-gray-200 dark:border-gray-650 text-gray-700 dark:text-gray-300 hover:border-gray-300"
+                                                                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-scout-green text-scout-green-dark dark:text-emerald-200'
+                                                                : 'bg-white dark:bg-gray-750 border-gray-250 dark:border-gray-600 text-gray-800 dark:text-gray-200'
                                                         )}
                                                     >
-                                                        <div className={cn(
-                                                            "w-3.5 h-3.5 rounded-md border flex items-center justify-center shrink-0",
-                                                            isSelected ? "bg-scout-green border-scout-green text-white" : "border-gray-300 dark:border-gray-500"
-                                                        )}>
-                                                            {isSelected && <Check size={10} />}
-                                                        </div>
-                                                        <span className="truncate">{prov} {code && `(${code})`}</span>
+                                                        <span className="truncate">{formatProvinceLabel(prov)}</span>
                                                     </button>
                                                 );
                                             })}
@@ -1448,182 +1701,95 @@ export default function Home({ defaultView }: HomeProps) {
                                 </div>
                             )}
 
-                            {/* TAB 2: PARTECIPANTI & SISTEMAZIONE */}
+                            {/* TAB PERNOTTAMENTO AVANZATO */}
                             {filterModalTab === 'needs' && (
                                 <div className="space-y-4">
-                                    {/* Numero Partecipanti */}
-                                    <div className="p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 space-y-2">
-                                        <div className="flex justify-between items-center">
-                                            <span className="text-xs font-bold text-gray-800 dark:text-gray-200">
-                                                Numero partecipanti stimati:
-                                            </span>
-                                            {draftParticipants !== null && draftParticipants > 0 && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setDraftParticipants(null)}
-                                                    className="text-[11px] text-red-500 font-bold hover:underline"
-                                                >
-                                                    Azzera
-                                                </button>
-                                            )}
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <input
-                                                type="number"
-                                                min={0}
-                                                max={500}
-                                                placeholder="Es. 30 ragazzi"
-                                                value={draftParticipants ?? ''}
-                                                onChange={e => {
-                                                    const val = e.target.value === '' ? null : parseInt(e.target.value, 10);
-                                                    setDraftParticipants(val && val > 0 ? val : null);
-                                                }}
-                                                className="w-full h-10 px-3 rounded-xl bg-white dark:bg-gray-750 border border-gray-200 dark:border-gray-650 text-xs font-bold text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-scout-green"
-                                            />
-                                        </div>
-                                        <p className="text-[11px] text-gray-400 dark:text-gray-500 leading-tight">
-                                            Valuta le strutture che dichiarano capienza adeguata in letti, accantonamento o spazio tende.
-                                        </p>
-                                    </div>
-
-                                    {/* Modalità Sistemazione */}
                                     <div className="space-y-2">
-                                        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                                            Modalità di Pernottamento
-                                        </h3>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                            {/* Spazio Tende */}
-                                            <button
-                                                type="button"
-                                                onClick={() => setDraftHasTents(!draftHasTents)}
-                                                className={cn(
-                                                    "p-3 rounded-xl border text-left transition-all cursor-pointer",
-                                                    draftHasTents
-                                                        ? "bg-emerald-50 dark:bg-emerald-950/40 border-scout-green text-scout-green-dark dark:text-emerald-300 font-bold"
-                                                        : "bg-white dark:bg-gray-750 border-gray-200 dark:border-gray-650 text-gray-700 dark:text-gray-300"
-                                                )}
-                                            >
-                                                <div className="flex items-center justify-between">
-                                                    <span className="flex items-center gap-1.5 text-xs font-bold">
-                                                        <Tent size={14} className="text-emerald-600 dark:text-emerald-400" />
-                                                        Spazio Tende
-                                                    </span>
-                                                    {draftHasTents && <Check size={14} className="text-scout-green" />}
-                                                </div>
-                                                <p className="text-[10px] text-gray-400 mt-1 font-normal leading-tight">
-                                                    Spazio tende indicato; capienza effettiva da confermare con il gestore.
-                                                </p>
-                                            </button>
-
-                                            {/* Posti Letto */}
-                                            <button
-                                                type="button"
-                                                onClick={() => setDraftHasBeds(!draftHasBeds)}
-                                                className={cn(
-                                                    "p-3 rounded-xl border text-left transition-all cursor-pointer",
-                                                    draftHasBeds
-                                                        ? "bg-blue-50 dark:bg-blue-950/40 border-scout-blue text-scout-blue font-bold"
-                                                        : "bg-white dark:bg-gray-750 border-gray-200 dark:border-gray-650 text-gray-700 dark:text-gray-300"
-                                                )}
-                                            >
-                                                <div className="flex items-center justify-between">
-                                                    <span className="flex items-center gap-1.5 text-xs font-bold">
-                                                        <BedDouble size={14} className="text-scout-blue" />
-                                                        Posti Letto (Brandine)
-                                                    </span>
-                                                    {draftHasBeds && <Check size={14} className="text-scout-blue" />}
-                                                </div>
-                                                <p className="text-[10px] text-gray-400 mt-1 font-normal leading-tight">
-                                                    Letti forniti con materasso.
-                                                </p>
-                                            </button>
-
-                                            {/* Accantonamento a Terra */}
-                                            <button
-                                                type="button"
-                                                onClick={() => setDraftHasAccantonamento(!draftHasAccantonamento)}
-                                                className={cn(
-                                                    "p-3 rounded-xl border text-left transition-all cursor-pointer col-span-1 sm:col-span-2",
-                                                    draftHasAccantonamento
-                                                        ? "bg-amber-50 dark:bg-amber-950/40 border-amber-600 text-amber-800 dark:text-amber-300 font-bold"
-                                                        : "bg-white dark:bg-gray-750 border-gray-200 dark:border-gray-650 text-gray-700 dark:text-gray-300"
-                                                )}
-                                            >
-                                                <div className="flex items-center justify-between">
-                                                    <span className="flex items-center gap-1.5 text-xs font-bold">
-                                                        <HomeIcon size={14} className="text-amber-600" />
-                                                        Accantonamento a Terra (Stuoino e sacco a pelo)
-                                                    </span>
-                                                    {draftHasAccantonamento && <Check size={14} className="text-amber-600" />}
-                                                </div>
-                                                <p className="text-[10px] text-gray-400 mt-1 font-normal leading-tight">
-                                                    Spazi al coperto per dormire su stuoino.
-                                                </p>
-                                            </button>
-                                        </div>
+                                        <label
+                                            htmlFor="modal-participants-input"
+                                            className="block text-xs font-bold text-gray-800 dark:text-gray-200"
+                                        >
+                                            Numero minimo partecipanti:
+                                        </label>
+                                        <input
+                                            id="modal-participants-input"
+                                            type="number"
+                                            min={1}
+                                            max={1000}
+                                            value={draft.participants ?? ''}
+                                            onChange={(e) => {
+                                                const val = e.target.value === '' ? null : parseInt(e.target.value, 10);
+                                                setDraft({ ...draft, participants: val && val > 0 ? val : null });
+                                            }}
+                                            placeholder="Es. 24"
+                                            className="w-full h-11 px-3 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 text-sm font-bold text-gray-900 dark:text-white"
+                                        />
                                     </div>
-                                </div>
-                            )}
 
-                            {/* TAB 3: SERVIZI NECESSARI */}
-                            {filterModalTab === 'services' && (
-                                <div className="space-y-2">
-                                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                                        Dotazioni e Servizi della Struttura
-                                    </h3>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <div className="grid grid-cols-1 gap-2.5">
                                         {[
-                                            { label: 'Cucina attrezzata', val: draftHasEquippedKitchen, setter: setDraftHasEquippedKitchen, icon: Utensils },
-                                            { label: 'Spazio verde / Prato', val: draftHasGreenSpace, setter: setDraftHasGreenSpace, icon: Trees },
-                                            { label: 'Punti d\'acqua potabile', val: draftHasWaterPoints, setter: setDraftHasWaterPoints, icon: Droplets },
-                                            { label: 'Riscaldamento', val: draftHasHeating, setter: setDraftHasHeating, icon: Flame },
-                                            { label: 'Accesso disabili', val: draftHasDisabledAccess, setter: setDraftHasDisabledAccess, icon: Accessibility },
-                                            { label: 'Pali da costruzione', val: draftHasPoles, setter: setDraftHasPoles, icon: ShieldCheck },
-                                        ].map(serv => (
+                                            { id: 'any' as OvernightMode, title: 'Qualsiasi sistemazione', desc: 'Cerca tra posti letto e spazi al coperto (e tende se non escluso)' },
+                                            { id: 'beds' as OvernightMode, title: 'Solo con posti letto', desc: 'Richiede letti con materasso sufficienti per tutti i partecipanti' },
+                                            { id: 'accantonamento' as OvernightMode, title: 'Al coperto su stuoino (accantonamento)', desc: 'Richiede capienza al coperto dichiarata sufficiente' },
+                                            { id: 'tents' as OvernightMode, title: 'Solo spazio tende', desc: 'Richiede area campeggio per tende (capienza campo da confermare)' },
+                                        ].map((opt) => (
                                             <button
-                                                key={serv.label}
+                                                key={opt.id}
                                                 type="button"
-                                                onClick={() => serv.setter(!serv.val)}
+                                                aria-pressed={draft.overnightMode === opt.id}
+                                                onClick={() =>
+                                                    setDraft({
+                                                        ...draft,
+                                                        overnightMode: opt.id,
+                                                        hasBeds: opt.id === 'beds',
+                                                        hasAccantonamento: opt.id === 'accantonamento',
+                                                        hasTents: opt.id === 'tents',
+                                                    })
+                                                }
                                                 className={cn(
-                                                    "p-3 rounded-xl border text-xs font-bold flex items-center justify-between transition-all cursor-pointer text-left",
-                                                    serv.val
-                                                        ? "bg-emerald-50 dark:bg-emerald-950/40 border-scout-green text-scout-green-dark dark:text-emerald-300"
-                                                        : "bg-white dark:bg-gray-750 border-gray-200 dark:border-gray-650 text-gray-700 dark:text-gray-300 hover:border-gray-300"
+                                                    'p-3 rounded-xl border text-left cursor-pointer min-h-[54px]',
+                                                    draft.overnightMode === opt.id
+                                                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-scout-green text-scout-green-dark dark:text-emerald-200'
+                                                        : 'bg-white dark:bg-gray-750 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200'
                                                 )}
                                             >
-                                                <span className="flex items-center gap-2">
-                                                    <serv.icon size={15} className="shrink-0" />
-                                                    <span>{serv.label}</span>
-                                                </span>
-                                                {serv.val && <Check size={14} className="text-scout-green shrink-0" />}
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-xs sm:text-sm font-bold">{opt.title}</span>
+                                                    {draft.overnightMode === opt.id && <Check size={15} aria-hidden="true" />}
+                                                </div>
+                                                <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">{opt.desc}</p>
                                             </button>
                                         ))}
                                     </div>
                                 </div>
                             )}
 
-                            {/* TAB 4: BRANCHE & ATTIVITÀ */}
+                            {/* TAB BRANCHE */}
                             {filterModalTab === 'activities' && (
                                 <div className="space-y-4">
                                     <div>
-                                        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                                            Branca Consigliata
+                                        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-2">
+                                            Branca
                                         </h3>
                                         <div className="flex flex-wrap gap-2">
-                                            {Object.keys(BRANCH_ACTIVITIES).map(branch => {
-                                                const isSel = draftBranches.includes(branch);
+                                            {Object.keys(BRANCH_ACTIVITIES).map((branch) => {
+                                                const isSel = draft.selectedBranches.includes(branch);
                                                 return (
                                                     <button
                                                         key={branch}
                                                         type="button"
+                                                        aria-pressed={isSel}
                                                         onClick={() => {
-                                                            setDraftBranches(isSel ? draftBranches.filter(b => b !== branch) : [...draftBranches, branch]);
+                                                            const next = isSel
+                                                                ? draft.selectedBranches.filter((b) => b !== branch)
+                                                                : [...draft.selectedBranches, branch];
+                                                            setDraft({ ...draft, selectedBranches: next });
                                                         }}
                                                         className={cn(
-                                                            "px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer",
+                                                            'min-h-[38px] px-4 py-1.5 rounded-full text-xs font-bold border cursor-pointer',
                                                             isSel
-                                                                ? "bg-scout-green text-white border-scout-green shadow-xs"
-                                                                : "bg-white dark:bg-gray-750 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-650 hover:bg-gray-50"
+                                                                ? 'bg-scout-green text-white border-scout-green'
+                                                                : 'bg-white dark:bg-gray-750 text-gray-800 dark:text-gray-200 border-gray-300 dark:border-gray-600'
                                                         )}
                                                     >
                                                         {branch}
@@ -1634,80 +1800,105 @@ export default function Home({ defaultView }: HomeProps) {
                                     </div>
 
                                     <div>
-                                        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                                            Attività Specifiche
+                                        <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-2">
+                                            Attività
                                         </h3>
                                         <div className="flex flex-wrap gap-1.5">
-                                            {Array.from(new Set(Object.values(BRANCH_ACTIVITIES).flat())).sort().map(activity => {
-                                                const isSel = draftActivities.includes(activity);
-                                                return (
-                                                    <button
-                                                        key={activity}
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setDraftActivities(isSel ? draftActivities.filter(a => a !== activity) : [...draftActivities, activity]);
-                                                        }}
-                                                        className={cn(
-                                                            "px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer",
-                                                            isSel
-                                                                ? "bg-scout-blue text-white border-scout-blue"
-                                                                : "bg-white dark:bg-gray-750 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-650 hover:border-scout-blue/40"
-                                                        )}
-                                                    >
-                                                        {activity}
-                                                    </button>
-                                                );
-                                            })}
+                                            {Array.from(new Set(Object.values(BRANCH_ACTIVITIES).flat()))
+                                                .sort()
+                                                .map((activity) => {
+                                                    const isSel = draft.selectedActivities.includes(activity);
+                                                    return (
+                                                        <button
+                                                            key={activity}
+                                                            type="button"
+                                                            aria-pressed={isSel}
+                                                            onClick={() => {
+                                                                const next = isSel
+                                                                    ? draft.selectedActivities.filter((a) => a !== activity)
+                                                                    : [...draft.selectedActivities, activity];
+                                                                setDraft({ ...draft, selectedActivities: next });
+                                                            }}
+                                                            className={cn(
+                                                                'min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer',
+                                                                isSel
+                                                                    ? 'bg-scout-blue text-white border-scout-blue'
+                                                                    : 'bg-white dark:bg-gray-750 text-gray-800 dark:text-gray-200 border-gray-300 dark:border-gray-600'
+                                                            )}
+                                                        >
+                                                            {activity}
+                                                        </button>
+                                                    );
+                                                })}
                                         </div>
                                     </div>
                                 </div>
                             )}
 
-                            {/* TAB 5: STATO AGGIORNAMENTO DATI */}
+                            {/* TAB STATO AGGIORNAMENTO */}
                             {filterModalTab === 'staleness' && (
                                 <div className="space-y-3">
-                                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                                        Datazione e Freschezza delle Informazioni
+                                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300">
+                                        Data ultima modifica scheda
                                     </h3>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                        {STALENESS_LEVELS.map(s => {
-                                            const isSel = draftStaleness.includes(s.level);
+                                        {STALENESS_LEVELS.map((s) => {
+                                            const isSel = draft.selectedStaleness.includes(s.level);
                                             return (
                                                 <button
                                                     key={s.level}
                                                     type="button"
+                                                    aria-pressed={isSel}
                                                     onClick={() => {
-                                                        setDraftStaleness(isSel ? draftStaleness.filter(x => x !== s.level) : [...draftStaleness, s.level]);
+                                                        const next = isSel
+                                                            ? draft.selectedStaleness.filter((x) => x !== s.level)
+                                                            : [...draft.selectedStaleness, s.level];
+                                                        setDraft({ ...draft, selectedStaleness: next });
                                                     }}
                                                     className={cn(
-                                                        "flex items-center justify-between p-3 rounded-xl text-xs font-bold border transition-all cursor-pointer",
+                                                        'min-h-[44px] flex items-center justify-between p-3 rounded-xl text-xs font-bold border cursor-pointer',
                                                         isSel
-                                                            ? "bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-gray-900 dark:border-white shadow-xs"
-                                                            : "bg-white dark:bg-gray-750 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-650 hover:border-gray-300"
+                                                            ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-gray-900 dark:border-white'
+                                                            : 'bg-white dark:bg-gray-750 text-gray-800 dark:text-gray-200 border-gray-300 dark:border-gray-600'
                                                     )}
                                                 >
-                                                    <div className="flex items-center gap-2">
-                                                        <span className={cn("w-2.5 h-2.5 rounded-full shrink-0", s.color)} />
+                                                    <span className="flex items-center gap-2">
+                                                        <span className={cn('w-2.5 h-2.5 rounded-full shrink-0', s.color)} aria-hidden="true" />
                                                         <span>{s.label}</span>
-                                                    </div>
-                                                    {isSel && <Check size={14} />}
+                                                    </span>
+                                                    {isSel && <Check size={14} aria-hidden="true" />}
                                                 </button>
                                             );
                                         })}
                                     </div>
-                                    <p className="text-[11px] text-gray-400 leading-tight pt-1">
-                                        Filtra i luoghi in base alla data dell'ultima modifica registrata da un capo della community.
-                                    </p>
                                 </div>
                             )}
+
+                            {/* Toggle Candidati visibile in qualsiasi tab della modale */}
+                            <div className="pt-3 border-t border-gray-200 dark:border-gray-700">
+                                <label className="flex items-start gap-2.5 text-xs font-bold text-gray-800 dark:text-gray-100 cursor-pointer p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700">
+                                    <input
+                                        type="checkbox"
+                                        checked={draft.includeCandidates}
+                                        onChange={(e) => setDraft({ ...draft, includeCandidates: e.target.checked })}
+                                        className="w-4 h-4 mt-0.5 accent-scout-green cursor-pointer"
+                                    />
+                                    <span>
+                                        Mostra anche candidati con dati da confermare
+                                        <span className="block font-medium text-gray-700 dark:text-gray-300 mt-0.5">
+                                            Non vengono mai mostrati come corrispondenze certe e riportano sempre cosa va verificato.
+                                        </span>
+                                    </span>
+                                </label>
+                            </div>
                         </div>
 
-                        {/* Footer del Modale con Pulsante di Applicazione Dinamico */}
-                        <div className="p-4 bg-gray-50 dark:bg-gray-800/80 border-t border-gray-150 dark:border-gray-750 flex items-center justify-between gap-3">
+                        {/* Footer Dialog */}
+                        <div className="p-4 bg-gray-50 dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
                             <button
                                 type="button"
-                                onClick={resetDraftFilters}
-                                className="text-xs text-red-600 dark:text-red-400 font-bold hover:underline cursor-pointer px-2 py-1"
+                                onClick={() => setDraft(createDefaultSearchFilterState(draft.viewMode))}
+                                className="min-h-[40px] px-2 text-xs text-red-700 dark:text-red-300 font-bold hover:underline cursor-pointer"
                             >
                                 Azzera bozza
                             </button>
@@ -1715,17 +1906,24 @@ export default function Home({ defaultView }: HomeProps) {
                             <div className="flex items-center gap-2">
                                 <button
                                     type="button"
-                                    onClick={() => setShowFiltersModal(false)}
-                                    className="px-4 py-2.5 rounded-xl border border-gray-250 dark:border-gray-650 text-gray-700 dark:text-gray-300 font-bold text-xs hover:bg-gray-100 dark:hover:bg-gray-750 transition-all cursor-pointer"
+                                    onClick={() => closeFiltersModal(true)}
+                                    className="min-h-[44px] px-4 py-2 rounded-xl border border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-200 font-bold text-xs hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"
                                 >
                                     Annulla
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={applyDraftFilters}
-                                    className="px-5 py-2.5 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white font-bold text-xs shadow-xs transition-all active:scale-[0.98] cursor-pointer"
+                                    onClick={() => {
+                                        setRawSearchTerm(draft.searchTerm);
+                                        setRawParticipants(draft.participants ? String(draft.participants) : '');
+                                        setApplied({ ...draft, page: 1 });
+                                        closeFiltersModal(true);
+                                    }}
+                                    className="min-h-[44px] px-5 py-2 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white font-bold text-xs sm:text-sm shadow-xs cursor-pointer"
                                 >
-                                    Mostra {draftMatchesCount} {draftMatchesCount === 1 ? 'luogo' : 'luoghi'}
+                                    {draftPreviewCount !== null
+                                        ? `Mostra ${draftPreviewCount} ${draftPreviewCount === 1 ? 'luogo' : 'luoghi'}`
+                                        : 'Applica filtri'}
                                 </button>
                             </div>
                         </div>

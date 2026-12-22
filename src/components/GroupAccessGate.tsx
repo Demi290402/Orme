@@ -158,7 +158,7 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                             Sessione Comunità Capi scaduta
                         </h2>
                         <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
-                            Per proteggere i dati riservati della Comunità Capi (verbali, lista d'attesa, storico, calendario, bilancio e inventario), è necessario rinnovare l'accesso.
+                            Per proteggere i dati riservati della Comunità Capi (verbali, lista d'attesa, storico, calendario, cambusa e inventario), è necessario rinnovare l'accesso.
                         </p>
                     </div>
 
@@ -214,7 +214,7 @@ export default function GroupAccessGate({ children }: GroupAccessGateProps) {
                             <strong className="text-scout-green dark:text-scout-green-light font-extrabold">
                                 {user.groupName || 'Gruppo Scout'}
                             </strong>
-                            . I verbali, la cassa, l'inventario e i dati riservati sono protetti fino all'approvazione.
+                            . I verbali, la cambusa, l'inventario e i dati riservati sono protetti fino all'approvazione.
                         </p>
                     </div>
 

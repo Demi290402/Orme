@@ -82,7 +82,7 @@ SELECT
     ),
     NULLIF(TRIM(COALESCE(l.email, '')), ''),
     COALESCE(l.last_updated_at, now()),
-    CASE WHEN l.last_updated_by ~ '^[0-9a-fA-F-]{36}$' THEN l.last_updated_by::UUID ELSE NULL END
+    CASE WHEN l.last_updated_by::TEXT ~ '^[0-9a-fA-F-]{36}$' THEN l.last_updated_by::TEXT::UUID ELSE NULL END
 FROM public.locations l
 WHERE (
     EXISTS (
@@ -104,72 +104,87 @@ WHERE contacts IS DISTINCT FROM '[]'::jsonb
 -- 3. Column-level protection on public.locations + public projection view
 ALTER TABLE public.locations ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON public.locations FROM PUBLIC, anon, authenticated;
-GRANT SELECT (
-    id, name, region, province, commune, address, google_maps_link, coordinates,
-    activities, quick_note, beds, accantonamento_capacity, bathrooms,
-    has_tents, has_refectory, has_rover_service, has_church, has_green_space,
-    has_equipped_kitchen, has_poles, has_disabled_access, has_heating, has_water_points,
-    truck_distance, has_pastures, has_insects, has_diseases, has_little_shade,
-    has_very_busy_area, other_attention, other_logistics, rover_service_description,
-    restrictions, other_restrictions, website, facebook, instagram, description,
-    pricing, avg_rating, reviews_count, price_category, views_count,
-    availability_status, group_id, last_updated_at, last_updated_by, created_at
-) ON public.locations TO anon, authenticated;
+-- Esegue i GRANT / CREATE VIEW M0 solo se M1 (colonna is_public) non è ancora stata applicata,
+-- evitando di rimuovere `is_public` da public.locations_public (42P16) se M1 è già sul DB.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'locations'
+          AND column_name = 'is_public'
+    ) THEN
+        EXECUTE $m0_loc$
+            REVOKE ALL ON public.locations FROM PUBLIC, anon, authenticated;
+            GRANT SELECT (
+                id, name, region, province, commune, address, google_maps_link, coordinates,
+                activities, quick_note, beds, accantonamento_capacity, bathrooms,
+                has_tents, has_refectory, has_rover_service, has_church, has_green_space,
+                has_equipped_kitchen, has_poles, has_disabled_access, has_heating, has_water_points,
+                truck_distance, has_pastures, has_insects, has_diseases, has_little_shade,
+                has_very_busy_area, other_attention, other_logistics, rover_service_description,
+                restrictions, other_restrictions, website, facebook, instagram, description,
+                pricing, avg_rating, reviews_count, price_category, views_count,
+                availability_status, group_id, last_updated_at, last_updated_by, created_at
+            ) ON public.locations TO anon, authenticated;
 
-GRANT INSERT (
-    id, name, region, province, commune, address, google_maps_link, coordinates,
-    activities, quick_note, beds, accantonamento_capacity, bathrooms,
-    has_tents, has_refectory, has_rover_service, has_church, has_green_space,
-    has_equipped_kitchen, has_poles, has_disabled_access, has_heating, has_water_points,
-    truck_distance, has_pastures, has_insects, has_diseases, has_little_shade,
-    has_very_busy_area, other_attention, other_logistics, rover_service_description,
-    restrictions, other_restrictions, website, facebook, instagram, description,
-    pricing, avg_rating, reviews_count, price_category, views_count,
-    availability_status, group_id, last_updated_at, last_updated_by
-) ON public.locations TO authenticated;
+            GRANT INSERT (
+                id, name, region, province, commune, address, google_maps_link, coordinates,
+                activities, quick_note, beds, accantonamento_capacity, bathrooms,
+                has_tents, has_refectory, has_rover_service, has_church, has_green_space,
+                has_equipped_kitchen, has_poles, has_disabled_access, has_heating, has_water_points,
+                truck_distance, has_pastures, has_insects, has_diseases, has_little_shade,
+                has_very_busy_area, other_attention, other_logistics, rover_service_description,
+                restrictions, other_restrictions, website, facebook, instagram, description,
+                pricing, avg_rating, reviews_count, price_category, views_count,
+                availability_status, group_id, last_updated_at, last_updated_by
+            ) ON public.locations TO authenticated;
 
-GRANT UPDATE (
-    name, region, province, commune, address, google_maps_link, coordinates,
-    activities, quick_note, beds, accantonamento_capacity, bathrooms,
-    has_tents, has_refectory, has_rover_service, has_church, has_green_space,
-    has_equipped_kitchen, has_poles, has_disabled_access, has_heating, has_water_points,
-    truck_distance, has_pastures, has_insects, has_diseases, has_little_shade,
-    has_very_busy_area, other_attention, other_logistics, rover_service_description,
-    restrictions, other_restrictions, website, facebook, instagram, description,
-    pricing, availability_status, last_updated_at, last_updated_by
-) ON public.locations TO authenticated;
+            GRANT UPDATE (
+                name, region, province, commune, address, google_maps_link, coordinates,
+                activities, quick_note, beds, accantonamento_capacity, bathrooms,
+                has_tents, has_refectory, has_rover_service, has_church, has_green_space,
+                has_equipped_kitchen, has_poles, has_disabled_access, has_heating, has_water_points,
+                truck_distance, has_pastures, has_insects, has_diseases, has_little_shade,
+                has_very_busy_area, other_attention, other_logistics, rover_service_description,
+                restrictions, other_restrictions, website, facebook, instagram, description,
+                pricing, availability_status, last_updated_at, last_updated_by
+            ) ON public.locations TO authenticated;
 
-GRANT DELETE ON public.locations TO authenticated;
+            GRANT DELETE ON public.locations TO authenticated;
 
-CREATE OR REPLACE VIEW public.locations_public
-WITH (security_invoker = true) AS
-SELECT
-    id, name, region, province, commune, address, google_maps_link, coordinates,
-    activities, quick_note, beds, accantonamento_capacity, bathrooms,
-    has_tents, has_refectory, has_rover_service, has_church, has_green_space,
-    has_equipped_kitchen, has_poles, has_disabled_access, has_heating, has_water_points,
-    truck_distance, has_pastures, has_insects, has_diseases, has_little_shade,
-    has_very_busy_area, other_attention, other_logistics, rover_service_description,
-    restrictions, other_restrictions, website, facebook, instagram, description,
-    pricing, avg_rating, reviews_count, price_category, views_count,
-    availability_status, group_id, last_updated_at, last_updated_by, created_at
-FROM public.locations;
+            CREATE OR REPLACE VIEW public.locations_public
+            WITH (security_invoker = true) AS
+            SELECT
+                id, name, region, province, commune, address, google_maps_link, coordinates,
+                activities, quick_note, beds, accantonamento_capacity, bathrooms,
+                has_tents, has_refectory, has_rover_service, has_church, has_green_space,
+                has_equipped_kitchen, has_poles, has_disabled_access, has_heating, has_water_points,
+                truck_distance, has_pastures, has_insects, has_diseases, has_little_shade,
+                has_very_busy_area, other_attention, other_logistics, rover_service_description,
+                restrictions, other_restrictions, website, facebook, instagram, description,
+                pricing, avg_rating, reviews_count, price_category, views_count,
+                availability_status, group_id, last_updated_at, last_updated_by, created_at
+            FROM public.locations;
 
-REVOKE ALL ON public.locations_public FROM PUBLIC;
-GRANT SELECT ON public.locations_public TO anon, authenticated;
+            REVOKE ALL ON public.locations_public FROM PUBLIC;
+            GRANT SELECT ON public.locations_public TO anon, authenticated;
+
+            DROP POLICY IF EXISTS "locations_select_public" ON public.locations;
+            CREATE POLICY "locations_select_public"
+            ON public.locations
+            FOR SELECT
+            TO anon, authenticated
+            USING (true);
+        $m0_loc$;
+    END IF;
+END $$;
 
 -- Strict RLS policies on public.locations (distinct USING and WITH CHECK)
-DROP POLICY IF EXISTS "locations_select_public" ON public.locations;
 DROP POLICY IF EXISTS "locations_insert_active_member" ON public.locations;
 DROP POLICY IF EXISTS "locations_update_active_member" ON public.locations;
 DROP POLICY IF EXISTS "locations_delete_group_admin" ON public.locations;
-
-CREATE POLICY "locations_select_public"
-ON public.locations
-FOR SELECT
-TO anon, authenticated
-USING (true);
 
 CREATE POLICY "locations_insert_active_member"
 ON public.locations
@@ -177,8 +192,8 @@ FOR INSERT
 TO authenticated
 WITH CHECK (
     public.is_active_coca_member()
-    AND TRIM(COALESCE(group_id, '')) = public.current_active_group_id()
-    AND last_updated_by = auth.uid()::TEXT
+    AND TRIM(COALESCE(group_id::TEXT, '')) = public.current_active_group_id()
+    AND last_updated_by::TEXT = auth.uid()::TEXT
 );
 
 CREATE POLICY "locations_update_active_member"
@@ -188,14 +203,14 @@ TO authenticated
 USING (public.is_active_coca_member())
 WITH CHECK (
     public.is_active_coca_member()
-    AND last_updated_by = auth.uid()::TEXT
+    AND last_updated_by::TEXT = auth.uid()::TEXT
 );
 
 CREATE POLICY "locations_delete_group_admin"
 ON public.locations
 FOR DELETE
 TO authenticated
-USING (public.is_group_admin(group_id));
+USING (public.is_group_admin(group_id::TEXT));
 
 -- 4. Fix IDOR in record_unique_location_view (NEVER trust caller-supplied u_id; auth.uid() only)
 DROP FUNCTION IF EXISTS public.record_unique_location_view(UUID, UUID);

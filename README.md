@@ -31,7 +31,7 @@ Nei gruppi scout la gestione delle attività risente storicamente di tre critici
 | 📋 **Lista d'Attesa & Iscrizioni** | Form Builder in stile Google Forms (`PersonalizzaFormIscrizione`) per creare moduli pubblici personalizzati con banner compresso client-side e disclaimer GDPR. Raccolta richieste via link o QR Code, algoritmo di deduplicazione intelligente anti-spam, calcolo automatico di età e branca (L/C, E/G, R/S) e import/export massivo Excel. |
 | 📦 **Magazzino & Inventario** | Tracciamento di tende di squadriglia, cambusa, attrezzi pionieristica e materiali tecnici. Gestione collocazioni, stato di conservazione (Ottimo, Buono, Da riparare, Inutilizzabile), registro prestiti alle branche con scadenzario rientri e funzione "Audit / Censimento Rapido". |
 | 📅 **Calendario & Attività** | Pianificazione integrata per tutte le branche (L/C, E/G, R/S, CoCa, Gruppo). Supporto allo standard universale **RFC 5545 (.ics)** con esportazione e importazione diretta per Google Calendar, Apple Calendar e Outlook. |
-| 💰 **Bilancio & Multi-Cassa** | Gestione multi-cassa indipendente (Cassa di Gruppo, CoCa, Branco/Cerchio, Reparto, Noviziato/Clan). Registrazione entrate/uscite categorizzate, calcolo saldi in tempo reale ed esportazione dei rendiconti in Excel. |
+| 🍲 **Cambusa** | Menu e spesa per uscite, campi e route (L/C, E/G, R/S): coperti, esigenze e lotti anonimi, lista per reparti, costi stimati, riparti di squadriglia, carichi di tappa e uso sul campo offline. |
 | 🚌 **Rubrica Trasporti Privati** | Modello ibrido: elenco pubblico delle ditte di pullman condiviso tra gruppi della regione/zona per favorire la cooperazione territoriale; preventivi di viaggio e calcolo automatico della quota a persona (€/persona in base a km e passeggeri) strettamente privati per gruppo. |
 | 🏆 **Gamification & Leaderboard** | Meccanismo incentivante di punti meritocratici per mantenere vivi i dati di luoghi, inventario e verbali. Classifica filtrata sui soli capi attivi, storico punti archiviato per gruppo in caso di cambio CoCa, livelli (da *Piede Tenero* a *Guida delle Orme*) e badge virtuali. |
 | 🐺 **Akela AI Assistant** | Assistente virtuale conversazionale basato su intelligenza artificiale e specializzato in Metodo Scout, normativa associativa (Agesci, Fse, Cngei), primo soccorso, pionieristica, cerimoniale e canzoniere, con supporto vocale per l'uso sul campo. |
@@ -107,7 +107,7 @@ orme/
 │   │   └── verbali.ts              # Servizio gestione verbali Co.Ca.
 │   ├── pages/                      # Pagine e viste dell'applicazione
 │   │   ├── AddLocation.tsx         # Wizard censimento e modifica luoghi
-│   │   ├── Bilancio.tsx            # Gestione finanziaria multi-cassa
+│   │   ├── Cambusa/                # Modulo Cambusa (menu, spesa e schede campo)
 │   │   ├── Calendario.tsx          # Calendario multi-branca e sincronizzazione
 │   │   ├── Home.tsx                # Dashboard principale e catalogo luoghi
 │   │   ├── Inventario.tsx          # Gestione magazzino e registro prestiti

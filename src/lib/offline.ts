@@ -25,6 +25,12 @@ const PRIVATE_TABLES = new Set([
     'lista_attesa',
     'impostazioni_iscrizione',
     'bilancio',
+    'cambusa_piani',
+    'cambusa_piano_autorizzazioni',
+    'cambusa_vincoli_riservati',
+    'cambusa_spesa_righe',
+    'cambusa_ricette_gruppo',
+    'cambusa_prezzi_gruppo',
     'eventi_calendario',
     'storico_eventi',
     'inventario_attrezzi',
@@ -267,6 +273,8 @@ export async function clearAllPrivateClientState(options: { keepPublicLocations?
                 if (
                     k.startsWith('cache_') ||
                     k.startsWith('verbale_draft_') ||
+                    k.startsWith('cambusa_offline::') ||
+                    k.startsWith('cambusa_ops::') ||
                     k.startsWith('orme_last_export_') ||
                     k.startsWith('unique_location_view_') ||
                     k.startsWith('akela_') ||

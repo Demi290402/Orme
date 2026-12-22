@@ -26,7 +26,7 @@ const StoricoAttivita = lazy(() => import('@/pages/StoricoAttivita'));
 const Settings = lazy(() => import('@/pages/Settings'));
 const PrivacyPolicy = lazy(() => import('@/pages/PrivacyPolicy'));
 const Inventario = lazy(() => import('@/pages/Inventario'));
-const Bilancio = lazy(() => import('@/pages/Bilancio'));
+const Cambusa = lazy(() => import('@/pages/Cambusa'));
 const ListaAttesa = lazy(() => import('@/pages/ListaAttesa/ListaAttesa'));
 const PersonalizzaFormIscrizione = lazy(() => import('@/pages/ListaAttesa/PersonalizzaFormIscrizione'));
 const IscrizionePubblica = lazy(() => import('@/pages/Public/IscrizionePubblica'));
@@ -91,17 +91,18 @@ function App() {
                                 }
                             />
 
-                            {/* Public routes */}
+                            {/* Public routes (catalogo + come funziona + info/privacy + iscrizione pubblica) */}
                             <Route path="/login" element={<Login />} />
                             <Route path="/register" element={<Register />} />
                             <Route path="/" element={<Layout><Home /></Layout>} />
                             <Route path="/mappa" element={<Layout><Home defaultView="map" /></Layout>} />
                             <Route path="/location/:id" element={<Layout><LocationDetail /></Layout>} />
+                            <Route path="/guide" element={<Layout><Guide /></Layout>} />
+                            <Route path="/come-funziona" element={<Layout><Guide /></Layout>} />
                             <Route path="/privacy" element={<PrivacyPolicy />} />
                             <Route path="/iscrizione/:groupId" element={<IscrizionePubblica />} />
 
                             {/* Account routes (autenticato) */}
-                            <Route path="/guide" element={<ProtectedRoute><Layout><Guide /></Layout></ProtectedRoute>} />
                             <Route path="/profile" element={<ProtectedRoute><Layout><Profile /></Layout></ProtectedRoute>} />
                             <Route path="/settings" element={<ProtectedRoute><Layout><Settings /></Layout></ProtectedRoute>} />
 
@@ -111,7 +112,9 @@ function App() {
                             <Route path="/edit/:id" element={<ProtectedRoute><Layout><GroupAccessGate><AddLocation /></GroupAccessGate></Layout></ProtectedRoute>} />
                             <Route path="/calendario" element={<ProtectedRoute><Layout><GroupAccessGate><Calendario /></GroupAccessGate></Layout></ProtectedRoute>} />
                             <Route path="/inventario" element={<ProtectedRoute><Layout><GroupAccessGate><Inventario /></GroupAccessGate></Layout></ProtectedRoute>} />
-                            <Route path="/bilancio" element={<ProtectedRoute><Layout><GroupAccessGate><Bilancio /></GroupAccessGate></Layout></ProtectedRoute>} />
+                            <Route path="/cambusa/*" element={<ProtectedRoute><Layout><GroupAccessGate><Cambusa /></GroupAccessGate></Layout></ProtectedRoute>} />
+                            <Route path="/bilancio" element={<ProtectedRoute><Layout><GroupAccessGate><Navigate to="/cambusa" replace /></GroupAccessGate></Layout></ProtectedRoute>} />
+                            <Route path="/bilancio/*" element={<ProtectedRoute><Layout><GroupAccessGate><Navigate to="/cambusa" replace /></GroupAccessGate></Layout></ProtectedRoute>} />
                             <Route path="/lista-attesa" element={<ProtectedRoute><Layout><GroupAccessGate><ListaAttesa /></GroupAccessGate></Layout></ProtectedRoute>} />
                             <Route path="/lista-attesa/personalizza" element={<ProtectedRoute><Layout><GroupAccessGate><PersonalizzaFormIscrizione /></GroupAccessGate></Layout></ProtectedRoute>} />
                             <Route path="/verbali" element={<ProtectedRoute><Layout><GroupAccessGate><VerbaliList /></GroupAccessGate></Layout></ProtectedRoute>} />

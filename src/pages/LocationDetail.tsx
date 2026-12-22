@@ -499,9 +499,11 @@ export default function LocationDetail() {
             state: location.beds !== undefined && location.beds !== null
                 ? (location.beds > 0 ? 'si' : 'no')
                 : 'da_verificare' as TriState,
-            valueText: location.beds !== undefined && location.beds !== null
-                ? (location.beds > 0 ? `${location.beds} posti letto` : 'Nessun letto fornito')
-                : 'Posti letto — Da verificare',
+            valueText: location.bedsMin !== undefined && location.bedsMax !== undefined && location.bedsMax > location.bedsMin
+                ? `${location.bedsMin}–${location.bedsMax} posti letto`
+                : (location.beds !== undefined && location.beds !== null
+                    ? (location.beds > 0 ? `${location.beds} posti letto` : 'Nessun letto fornito')
+                    : 'Posti letto — Da verificare'),
             subText: location.accantonamentoCapacity && location.accantonamentoCapacity > 0
                 ? `+${location.accantonamentoCapacity} accantonamento a terra`
                 : undefined
@@ -573,13 +575,15 @@ export default function LocationDetail() {
                         <button
                             type="button"
                             onClick={() => {
-                                if (window.history.length > 1) navigate(-1);
+                                const histIdx = (window.history.state as { idx?: number } | null)?.idx;
+                                if (typeof histIdx === 'number' && histIdx > 0) navigate(-1);
                                 else navigate('/');
                             }}
-                            className="p-2 -ml-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-700 dark:text-gray-200 cursor-pointer shrink-0 mt-0.5"
+                            className="min-w-[44px] min-h-[44px] p-2 -ml-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-700 dark:text-gray-200 cursor-pointer shrink-0 flex items-center justify-center"
+                            aria-label="Torna indietro ai risultati"
                             title="Torna indietro"
                         >
-                            <ArrowLeft size={22} />
+                            <ArrowLeft size={22} aria-hidden="true" />
                         </button>
                         <div className="min-w-0 space-y-1">
                             {/* Titolo su più righe, senza troncamento */}
@@ -598,10 +602,12 @@ export default function LocationDetail() {
                         <button
                             type="button"
                             onClick={() => setShowMenu(prev => !prev)}
-                            className="p-2 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 transition-colors cursor-pointer"
+                            className="min-w-[44px] min-h-[44px] p-2 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-200 transition-colors cursor-pointer flex items-center justify-center"
+                            aria-label="Opzioni scheda"
+                            aria-expanded={showMenu}
                             title="Opzioni scheda"
                         >
-                            <MoreVertical size={18} />
+                            <MoreVertical size={18} aria-hidden="true" />
                         </button>
 
                         {showMenu && (
@@ -802,7 +808,7 @@ export default function LocationDetail() {
                                             )}>
                                                 {isPositive && 'Sì'}
                                                 {isNegative && 'No'}
-                                                {isUnknown && '?'}
+                                                {isUnknown && 'Da verificare'}
                                                 {isWarning && 'Attenzione'}
                                             </span>
                                         </div>

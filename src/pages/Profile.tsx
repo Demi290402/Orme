@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Camera, MapPin, Award, Trophy, Edit2, X, Save, Download, CheckCircle, AlertCircle, Trash2, Settings, Crown, Clock, Compass, CheckCircle2 } from 'lucide-react';
 import { getUser, updateUser, logoutUser, deleteUserProfile, getGruppiScout, transferUserGroup, GruppoScout, checkAuthSession } from '@/lib/data';
 import { getLevelInfo, BADGES } from '@/lib/gamification';
+import { hasAnyPendingCambusaOps } from '@/lib/cambusa/offlineStore';
 import { User } from '@/types';
 import { useNavigate } from 'react-router-dom';
 import UserAvatar from '@/components/UserAvatar';
@@ -675,7 +676,11 @@ export default function Profile() {
             <div className="mx-6 mt-12 mb-4">
                 <button
                     onClick={async () => {
-                        if (confirm('Vuoi davvero uscire?')) {
+                        const hasPendingCambusa = hasAnyPendingCambusaOps(user?.id);
+                        const msg = hasPendingCambusa
+                            ? 'Hai spunte della cambusa salvate offline non ancora sincronizzate. Uscendo verranno rimosse dal dispositivo: vuoi davvero uscire?'
+                            : 'Vuoi davvero uscire?';
+                        if (confirm(msg)) {
                             await logoutUser();
                             window.location.href = '/login';
                         }
@@ -774,7 +779,7 @@ export default function Profile() {
                                 <AlertCircle size={14} /> Attenzione alla privacy:
                             </p>
                             <p className="text-[11px] leading-relaxed">
-                                Se ti trasferisci a un nuovo gruppo, perderai l'accesso ai verbali, bilancio, inventario e dati riservati di <strong>{user.groupName}</strong>. 
+                                Se ti trasferisci a un nuovo gruppo, perderai l'accesso ai verbali, cambusa, inventario e dati riservati di <strong>{user.groupName}</strong>. 
                                 Manterrai tutti i tuoi punti, i tuoi badge e i luoghi che hai censito.
                             </p>
                         </div>

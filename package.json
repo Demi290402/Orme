@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test tests/unit/*.test.mjs tests/security/*.test.mjs",
+    "test": "node --test tests/unit/*.test.mjs tests/security/*.test.mjs tests/integration/*.test.mjs",
     "test:security": "node --test tests/security/*.test.mjs"
   },
   "dependencies": {
