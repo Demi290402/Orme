@@ -1009,3 +1009,41 @@ test('Ricette facili VdB e Attività di Branca (Uscita Natura / Hike) + Speciali
     const rsPresets = mod.getPresetActivitiesForBranca('R/S').map((p) => p.presetId);
     assert.ok(rsPresets.includes('hike_rs'));
 });
+
+test('Portate componibili: Primo + Secondo + Contorno + Frutta + Dolce con defaultMainCourses e alternative per portata', () => {
+    const plan = mod.createDefaultCambusaPlan({
+        groupId: '101',
+        userId: 'u1',
+        branca: 'L/C',
+        attivitaTipo: 'vdb',
+        dataInizio: '2027-07-26',
+        dataFine: '2027-07-26',
+    });
+    plan.configurazione.presenze.lc = { lupetti: 16, vecchiLupi: 4, rsServizio: 0, cambusieri: 0, ospiti: 0 };
+    plan.configurazione.cucina.hasFrigo = true;
+    plan.configurazione.cucina.attrezziConfermati = ['fornello', 'pentola_grande', 'padella', 'frigo', 'acqua_potabile', 'forno'];
+    plan.configurazione.defaultMainCourses = ['primo', 'secondo', 'contorno', 'frutta', 'dolce'];
+    plan.configurazione.pasti = [
+        { id: '2027-07-26_pranzo', date: '2027-07-26', meal: 'pranzo', source: 'cucina_noi', unitSharing: 'comune' },
+    ];
+
+    plan.configurazione.menuAssignments = mod.generateMenuAssignments(plan);
+    const pranzo = plan.configurazione.menuAssignments.find((a) => a.slotId === '2027-07-26_pranzo');
+    assert.ok(pranzo, 'Assegnazione pranzo presente');
+    const roles = pranzo.courses.map((c) => c.courseRole);
+    assert.deepEqual(
+        roles,
+        ['primo', 'secondo', 'contorno', 'frutta', 'dolce'],
+        `Attese tutte e 5 le portate configurate, trovate: ${roles.join(', ')}`
+    );
+
+    // Verifica alternative filtrate per ogni ruolo di portata
+    for (const role of ['primo', 'secondo', 'contorno', 'frutta', 'dolce']) {
+        const alts = mod.getCompatibleAlternativesForRole(plan, '2027-07-26_pranzo', 'comune', role);
+        assert.ok(alts.length >= 2, `Attese >=2 proposte preimpostate per portata ${role}, trovate ${alts.length}`);
+    }
+
+    // Verifica calcolo lista spesa aggregato su tutte e 5 le portate
+    const summary = mod.calculateShoppingSummary(plan);
+    assert.ok(summary.items.length >= 6, 'La spesa deve aggregare gli ingredienti di tutte le portate del pasto');
+});

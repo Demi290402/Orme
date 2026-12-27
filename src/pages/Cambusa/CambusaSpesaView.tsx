@@ -45,6 +45,17 @@ interface CambusaSpesaViewProps {
     hasOfflineCopy: boolean;
     pendingOpsCount: number;
     syncConflicts: CambusaSyncConflict[];
+    isGuestMode?: boolean;
+    onGuestSyncCheckoff?: (params: {
+        item: ShoppingItemCalculated;
+        preso: boolean;
+        quantitaPresaConfezioni: number;
+        quantitaPresaUnita: number;
+        prezzoUnitarioCentesimi: number | null;
+        prezzoOrigine: PersistedShoppingRowState['prezzoOrigine'];
+        verificaEtichettaFatta: boolean;
+        negozioId: string | null;
+    }) => Promise<{ ok: true; updatedState: PersistedShoppingRowState } | { ok: false; error: string }>;
     onSavePlan: (nextPlan: CambusaPlan) => Promise<boolean | void>;
     onRowStateChange: (chiaveRiga: string, state: PersistedShoppingRowState) => void;
     onConflictResolved: (opId: string) => void;
@@ -100,6 +111,8 @@ export function CambusaSpesaView({
     hasOfflineCopy,
     pendingOpsCount,
     syncConflicts,
+    isGuestMode = false,
+    onGuestSyncCheckoff,
     onSavePlan,
     onRowStateChange,
     onConflictResolved,
@@ -195,6 +208,27 @@ export function CambusaSpesaView({
         onRowStateChange(item.chiaveRiga, optimistic);
         if (withUndo) setUndoState({ item, prevState: prev });
 
+        if (onGuestSyncCheckoff) {
+            const gRes = await onGuestSyncCheckoff({
+                item,
+                preso: optimistic.preso,
+                quantitaPresaConfezioni: optimistic.quantitaPresaConfezioni,
+                quantitaPresaUnita: optimistic.quantitaPresaUnita,
+                prezzoUnitarioCentesimi: optimistic.prezzoUnitarioCentesimi,
+                prezzoOrigine: optimistic.prezzoOrigine,
+                verificaEtichettaFatta: optimistic.verificaEtichettaFatta,
+                negozioId: optimistic.negozioId || null,
+            });
+            if (gRes.ok) {
+                onRowStateChange(item.chiaveRiga, gRes.updatedState);
+                setSyncNote('Salvato');
+            } else {
+                onRowStateChange(item.chiaveRiga, prev);
+                setSyncNote(gRes.error);
+            }
+            return;
+        }
+
         const res = await syncRowCheckoff({
             plan,
             item,
@@ -236,7 +270,7 @@ export function CambusaSpesaView({
             },
             false
         );
-        if (cents !== null && item.ingredienteId && item.formatoScelto && isOnline()) {
+        if (!isGuestMode && cents !== null && item.ingredienteId && item.formatoScelto && isOnline()) {
             const storeName = plan.configurazione.negozi.find((n) => n.id === item.negozioId)?.nome || '';
             await saveGroupPriceMemoryItem({
                 ingredienteId: item.ingredienteId,
@@ -250,7 +284,7 @@ export function CambusaSpesaView({
 
     const handleAddExtra = async (e: FormEvent) => {
         e.preventDefault();
-        if (!extraName.trim() || isOnlyShop) return;
+        if (!extraName.trim() || (isOnlyShop && !isGuestMode)) return;
         const entry: ManualShoppingExtra = {
             id: crypto.randomUUID(),
             nome: extraName.trim(),
@@ -426,7 +460,7 @@ export function CambusaSpesaView({
                         )}
                     </div>
 
-                    {online && (
+                    {online && !isGuestMode && (
                         <button
                             type="button"
                             onClick={handleToggleOffline}
@@ -489,7 +523,7 @@ export function CambusaSpesaView({
                     </button>
                 ))}
 
-                {!isOnlyShop && online && (
+                {(!isOnlyShop || isGuestMode) && online && (
                     <button
                         type="button"
                         onClick={() => setShowAddExtra((v) => !v)}
@@ -840,7 +874,7 @@ export function CambusaSpesaView({
                                                                 </button>
                                                             )}
 
-                                                            {item.isManuale && !isOnlyShop && (
+                                                            {item.isManuale && (!isOnlyShop || isGuestMode) && (
                                                                 <button
                                                                     type="button"
                                                                     onClick={async () => {
@@ -890,7 +924,12 @@ export function CambusaSpesaView({
         </div>
         <div
             role={undoState ? 'status' : undefined}
-            className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-5 z-40 max-w-lg mx-auto rounded-2xl bg-gray-900 dark:bg-gray-700 text-white px-4 py-2.5 shadow-xl border border-gray-700 dark:border-gray-500 flex items-center justify-between gap-3 text-xs font-bold no-print"
+            className={cn(
+                'fixed inset-x-3 z-40 max-w-lg mx-auto rounded-2xl bg-gray-900 dark:bg-gray-700 text-white px-4 py-2.5 shadow-xl border border-gray-700 dark:border-gray-500 flex items-center justify-between gap-3 text-xs font-bold no-print',
+                isGuestMode
+                    ? 'bottom-4'
+                    : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-5'
+            )}
         >
             {undoState ? (
                 <>

@@ -273,3 +273,172 @@ test('Cambusa Sync RPC: idempotenza op_id e rilevamento conflitto revisione', as
         await srv.close();
     }
 });
+
+test('Cambusa Condivisione Esterna (Genitori / Cambusieri): isolamento assoluto evento singolo, scope solo_spesa vs menu_e_spesa e revoca immediata', async () => {
+    const srv = createMockSupabaseServer();
+    const { url } = await srv.listen(0);
+
+    try {
+        const anon = createClient(url, 'synthetic-anon-key', {
+            auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { client: adminA } = await signInAs(url, 'admin-a@synthetic.orme.test');
+        const { client: memberB } = await signInAs(url, 'member-b@synthetic.orme.test');
+
+        // 1. Anonimo non può MAI leggere cambusa_external_shares né creare link né leggere altri dati Orme
+        const { error: anonShareTableErr } = await anon.from('cambusa_external_shares').select('*');
+        assert.ok(anonShareTableErr, 'anon non può leggere direttamente cambusa_external_shares');
+
+        const { error: anonCreateErr } = await anon.rpc('create_cambusa_external_share', {
+            p_piano_id: PLAN_101,
+            p_label: 'Tentativo anonimo',
+            p_scope: 'menu_e_spesa',
+            p_expires_days: 7,
+        });
+        assert.ok(anonCreateErr, 'anon non può creare link di condivisione');
+
+        const { error: crossCreateErr } = await memberB.rpc('create_cambusa_external_share', {
+            p_piano_id: PLAN_101,
+            p_label: 'Tentativo cross-gruppo',
+            p_scope: 'menu_e_spesa',
+            p_expires_days: 7,
+        });
+        assert.ok(crossCreateErr, 'Un altro gruppo non può creare link per PLAN_101');
+
+        // 2. Co.Ca. Gruppo 101 crea un link `solo_spesa` e un link `menu_e_spesa` per PLAN_101
+        const { data: soloShare, error: soloErr } = await adminA.rpc('create_cambusa_external_share', {
+            p_piano_id: PLAN_101,
+            p_label: 'Genitori Spesa Sabato',
+            p_scope: 'solo_spesa',
+            p_expires_days: 7,
+        });
+        assert.equal(soloErr, null);
+        assert.ok(soloShare?.token && soloShare.token.length >= 32);
+
+        const { data: fullShare, error: fullErr } = await adminA.rpc('create_cambusa_external_share', {
+            p_piano_id: PLAN_101,
+            p_label: 'Cuochi esterni VdB',
+            p_scope: 'menu_e_spesa',
+            p_expires_days: 30,
+        });
+        assert.equal(fullErr, null);
+        assert.ok(fullShare?.token && fullShare.token.length >= 32);
+
+        // 3. Token `solo_spesa` (usato da utente ANONIMO senza account Orme):
+        //    vede SOLO la lista spesa di PLAN_101 (niente configurazione né vincoli riservati),
+        //    può spuntare RIGA_101_1, NON può toccare RIGA_202_1 né modificare il menu!
+        const { data: loadedSolo, error: loadSoloErr } = await anon.rpc('get_cambusa_by_external_token', {
+            p_token: soloShare.token,
+        });
+        assert.equal(loadSoloErr, null);
+        assert.equal(loadedSolo.status, 'ok');
+        assert.equal(loadedSolo.plan.id, PLAN_101);
+        assert.equal(loadedSolo.plan.configurazione, undefined, 'solo_spesa non deve esporre configurazione completa del piano');
+        assert.equal(loadedSolo.vincoli, null, 'solo_spesa non deve esporre vincoli alimentari riservati');
+        assert.equal(loadedSolo.spesa_righe.length, 1);
+
+        // Spunta consentita su RIGA_101_1
+        const { data: checkOk, error: checkOkErr } = await anon.rpc('guest_sync_cambusa_checkoff', {
+            p_token: soloShare.token,
+            p_riga_id: RIGA_101_1,
+            p_expected_revision: 1,
+            p_op_id: 'guest-op-1',
+            p_preso: true,
+            p_quantita_presa_confezioni: 2,
+            p_quantita_presa_unita: 1000,
+        });
+        assert.equal(checkOkErr, null);
+        assert.equal(checkOk.status, 'ok');
+        assert.equal(checkOk.row.preso, true);
+
+        // Tentativo di spuntare riga di ALTRO piano (PLAN_202) tramite token di PLAN_101 -> bloccato (not_found)
+        const { data: crossRowRes } = await anon.rpc('guest_sync_cambusa_checkoff', {
+            p_token: soloShare.token,
+            p_riga_id: RIGA_202_1,
+            p_expected_revision: 1,
+            p_op_id: 'guest-op-cross',
+            p_preso: true,
+            p_quantita_presa_confezioni: 1,
+            p_quantita_presa_unita: 500,
+        });
+        assert.equal(crossRowRes.status, 'not_found', 'Il token di PLAN_101 non deve mai toccare righe di PLAN_202');
+
+        // 4. Token `menu_e_spesa` legge e aggiorna configurazione di PLAN_101,
+        //    ma resta completamente isolato da tutte le altre tabelle di Orme
+        const { data: loadedFull, error: loadFullErr } = await anon.rpc('get_cambusa_by_external_token', {
+            p_token: fullShare.token,
+        });
+        assert.equal(loadFullErr, null);
+        assert.equal(loadedFull.status, 'ok');
+        assert.equal(loadedFull.plan.id, PLAN_101);
+        assert.ok(loadedFull.plan.configurazione, 'menu_e_spesa riceve configurazione di questa sola cambusa');
+
+        const { data: savedGuest, error: saveGuestErr } = await anon.rpc('guest_save_cambusa_plan', {
+            p_token: fullShare.token,
+            p_configurazione: {
+                ...loadedFull.plan.configurazione,
+                defaultMainCourses: ['primo', 'secondo', 'dolce'],
+            },
+            p_spesa_righe: [
+                {
+                    chiave_riga: 'manual::extra-guest-1',
+                    finestra_id: 'fin-1',
+                    reparto: 'Materiale di consumo',
+                    nome: 'Carta forno portata dai genitori',
+                    is_manuale: true,
+                    is_non_alimentare: true,
+                    unita: 'pz',
+                    fabbisogno_lordo: 2,
+                    dispensa_allocata: 0,
+                    fabbisogno_netto: 2,
+                    confezioni_richieste: 2,
+                    quantita_presa_confezioni: 0,
+                    quantita_presa_unita: 0,
+                    preso: false,
+                    stato_riga: 'da_comprare',
+                    prezzo_origine: 'mancante',
+                },
+            ],
+            p_stale_row_ids: [],
+        });
+        assert.equal(saveGuestErr, null);
+        assert.equal(savedGuest.status, 'ok');
+        assert.ok(savedGuest.spesa_righe.some((r) => r.chiave_riga === 'manual::extra-guest-1'));
+
+        // Anche durante/dopo sessione ospite, anon ha ZERO accesso a verbali, calendario, inventario, lista_attesa, bilancio, altri piani
+        for (const privateTable of ['verbali', 'eventi_calendario', 'inventario_attrezzi', 'lista_attesa', 'cambusa_piani']) {
+            const { data: leakData, error: leakErr } = await anon.from(privateTable).select('*');
+            assert.ok(
+                leakErr || (Array.isArray(leakData) && leakData.length === 0),
+                `L'ospite esterno non deve mai accedere alla tabella ${privateTable}`
+            );
+        }
+
+        // 5. Revoca immediata del link: memberB NON può revocare il link di 101; adminA lo revoca e il token muore subito
+        const { error: crossRevokeErr } = await memberB.rpc('revoke_cambusa_external_share', {
+            p_share_id: fullShare.id,
+        });
+        assert.ok(crossRevokeErr, 'Un altro gruppo non può revocare i link del gruppo 101');
+
+        const { data: revokedOk, error: revokeErr } = await adminA.rpc('revoke_cambusa_external_share', {
+            p_share_id: fullShare.id,
+        });
+        assert.equal(revokeErr, null);
+        assert.equal(revokedOk, true);
+
+        const { data: afterRevoke } = await anon.rpc('get_cambusa_by_external_token', {
+            p_token: fullShare.token,
+        });
+        assert.equal(afterRevoke.status, 'invalid_or_expired', 'Un token revocato deve essere negato immediatamente');
+
+        const { error: writeAfterRevokeErr } = await anon.rpc('guest_save_cambusa_plan', {
+            p_token: fullShare.token,
+            p_configurazione: {},
+            p_spesa_righe: [],
+            p_stale_row_ids: [],
+        });
+        assert.ok(writeAfterRevokeErr, 'Scrittura tramite token revocato deve fallire con 403');
+    } finally {
+        await srv.close();
+    }
+});

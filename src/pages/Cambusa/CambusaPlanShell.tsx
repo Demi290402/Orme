@@ -13,6 +13,7 @@ import {
     ShieldCheck,
     WifiOff,
     Lock,
+    UserPlus,
 } from 'lucide-react';
 import { getEventi } from '@/lib/calendario';
 import { getAttrezziForEvento } from '@/lib/inventario';
@@ -41,6 +42,7 @@ import { CambusaMenuView } from './CambusaMenuView';
 import { CambusaSpesaView } from './CambusaSpesaView';
 import { CambusaCampoView } from './CambusaCampoView';
 import { CambusaPrintModal } from './CambusaPrintModal';
+import { ExternalShareModal } from './components/ExternalShareModal';
 import { GavettaScene } from './components/GavettaScene';
 import { cn } from '@/lib/utils';
 
@@ -70,6 +72,7 @@ export function CambusaPlanShell({ activeTab }: { activeTab: TabKey }) {
     const [printDocContent, setPrintDocContent] = useState<{ scope: ShareScope; unitId?: string }>({
         scope: 'lista_spesa',
     });
+    const [showExternalShareModal, setShowExternalShareModal] = useState(false);
 
     const loadAll = useCallback(async () => {
         if (!pianoId) return;
@@ -333,6 +336,15 @@ export function CambusaPlanShell({ activeTab }: { activeTab: TabKey }) {
                             {!isOnlyShop && !isOfflineView && (
                                 <button
                                     type="button"
+                                    onClick={() => setShowExternalShareModal(true)}
+                                    className="min-h-[44px] px-3.5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-200 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60"
+                                >
+                                    <UserPlus size={15} /> Esterni / Genitori
+                                </button>
+                            )}
+                            {!isOnlyShop && !isOfflineView && (
+                                <button
+                                    type="button"
                                     onClick={() => void handleCloseAndWipeReserved()}
                                     className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-700 dark:text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
                                 >
@@ -491,6 +503,14 @@ export function CambusaPlanShell({ activeTab }: { activeTab: TabKey }) {
                     />
                 )}
             </div>
+
+            {showExternalShareModal && (
+                <ExternalShareModal
+                    pianoId={plan.id}
+                    planTitle={plan.titolo}
+                    onClose={() => setShowExternalShareModal(false)}
+                />
+            )}
 
             {printModalConfig.open && (
                 <CambusaPrintModal

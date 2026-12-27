@@ -6,23 +6,22 @@ import {
     RefreshCw,
     Sparkles,
     Plus,
-    ChefHat,
     Clock,
     AlertTriangle,
     RotateCcw,
-    ArrowLeftRight,
     ArrowRight,
-    Check,
     SlidersHorizontal,
     Info,
     ShoppingBasket,
     Award,
     Compass,
+    Trash2,
 } from 'lucide-react';
 import { getActivitiesForDate } from '@/lib/cambusa/activities';
 import {
     CambusaPlan,
     MealCourseAssignment,
+    MealCourseRole,
     MealSlotAssignment,
     MealType,
     RecipeDefinition,
@@ -37,11 +36,18 @@ import {
     isCookedByCambusa,
     resolveSlotAttendance,
 } from '@/lib/cambusa/attendance';
-import { generateMenuAssignments, getCompatibleAlternatives } from '@/lib/cambusa/planner';
-import { calculateShoppingDiff, calculateShoppingSummary, GroupPriceMemoryItem } from '@/lib/cambusa/shopping';
+import {
+    COURSE_ROLE_META,
+    COURSE_ROLE_ORDER,
+    generateMenuAssignments,
+    getCompatibleAlternatives,
+    inferCourseRoleFromRecipe,
+} from '@/lib/cambusa/planner';
+import { GroupPriceMemoryItem } from '@/lib/cambusa/shopping';
 import { analyzeMenuVariety } from '@/lib/cambusa/variety';
 import { DishIllustration } from './components/DishIllustration';
 import { GroupRecipeModal } from './components/GroupRecipeModal';
+import { PortataPickerModal } from './components/PortataPickerModal';
 import { cn } from '@/lib/utils';
 
 interface CambusaMenuViewProps {
@@ -50,6 +56,8 @@ interface CambusaMenuViewProps {
     customRecipes: RecipeDefinition[];
     priceMemory: GroupPriceMemoryItem[];
     isOfflineView: boolean;
+    allowRemoteAi?: boolean;
+    onNavigateToSpesa?: () => void;
     onSavePlan: (nextPlan: CambusaPlan) => Promise<boolean | void>;
     onSaveCustomRecipe: (recipe: RecipeDefinition) => Promise<RecipeDefinition | null>;
 }
@@ -77,6 +85,8 @@ export function CambusaMenuView({
     customRecipes,
     priceMemory,
     isOfflineView,
+    allowRemoteAi = true,
+    onNavigateToSpesa,
     onSavePlan,
     onSaveCustomRecipe,
 }: CambusaMenuViewProps) {
@@ -95,15 +105,15 @@ export function CambusaMenuView({
     const [recipeModalDefaultSlotId, setRecipeModalDefaultSlotId] = useState<string | undefined>(undefined);
     const [busy, setBusy] = useState(false);
 
-    // Stato cambio piatto con anteprima diff spesa
-    const [swapTarget, setSwapTarget] = useState<{
+    // Modale portata (aggiungi o sostituisci Primo / Secondo / Contorno / Frutta / Dolce + AI)
+    const [portataPicker, setPortataPicker] = useState<{
         slotId: string;
         unitId: string;
-        courseIdx: number;
-        currentRecipeId: string;
+        mode: 'add' | 'replace';
+        role: MealCourseRole;
+        courseIdx?: number;
+        currentRecipeId?: string;
     } | null>(null);
-    const [swapSearch, setSwapSearch] = useState('');
-    const [previewCandidateId, setPreviewCandidateId] = useState<string | null>(null);
     const [undoSnapshot, setUndoSnapshot] = useState<{
         label: string;
         assignments: MealSlotAssignment[];
@@ -181,15 +191,18 @@ export function CambusaMenuView({
         unitId: string,
         courseIdx: number,
         recipe: RecipeDefinition,
-        mode: 'replace' | 'add_contorno'
+        mode: 'replace' | 'add_contorno' | 'add_course',
+        courseRole?: MealCourseRole
     ): MealSlotAssignment[] => {
         const slot = plan.configurazione.pasti.find((s) => s.id === slotId);
         if (!slot) return plan.configurazione.menuAssignments;
+        const resolvedRole = courseRole || inferCourseRoleFromRecipe(recipe);
         const existingIdx = plan.configurazione.menuAssignments.findIndex(
             (a) => a.slotId === slotId && a.unitId === unitId
         );
         const newCourse: MealCourseAssignment = {
             courseId: `${slotId}_${unitId}_${Date.now()}`,
+            courseRole: resolvedRole,
             recipeId: recipe.id,
             recipeVersion: recipe.version,
             recipeSnapshot: recipe,
@@ -209,7 +222,7 @@ export function CambusaMenuView({
         }
         return plan.configurazione.menuAssignments.map((a, idx) => {
             if (idx !== existingIdx) return a;
-            if (mode === 'add_contorno') {
+            if (mode === 'add_contorno' || mode === 'add_course') {
                 return { ...a, courses: [...a.courses, newCourse] };
             }
             const nextCourses = [...a.courses];
@@ -218,41 +231,15 @@ export function CambusaMenuView({
         });
     }, [plan.configurazione.menuAssignments, plan.configurazione.pasti]);
 
-    const swapAlternatives = useMemo(() => {
-        if (!swapTarget) return [];
-        const candidates = getCompatibleAlternatives(
-            plan,
-            swapTarget.slotId,
-            swapTarget.unitId,
-            customRecipes,
-            swapTarget.currentRecipeId
-        );
-        const q = swapSearch.trim().toLowerCase();
-        const filtered = q
-            ? candidates.filter((c) => c.recipe.nome.toLowerCase().includes(q))
-            : candidates;
-        return filtered.slice(0, q ? 12 : 4);
-    }, [swapTarget, plan, customRecipes, swapSearch]);
-
-    const swapDiffPreview = useMemo(() => {
-        if (!swapTarget || !previewCandidateId) return null;
-        const candRecipe = resolveRecipe(previewCandidateId);
-        if (!candRecipe) return null;
-        const nextAssignments = buildUpdatedAssignmentsForRecipe(
-            swapTarget.slotId,
-            swapTarget.unitId,
-            swapTarget.courseIdx,
-            candRecipe,
-            'replace'
-        );
-        const simulatedPlan: CambusaPlan = {
-            ...plan,
-            configurazione: { ...plan.configurazione, menuAssignments: nextAssignments },
-        };
-        const afterSummary = calculateShoppingSummary(simulatedPlan, customRecipes, priceMemory);
-        const diff = calculateShoppingDiff(summary, afterSummary);
-        return { candRecipe, nextAssignments, diff, afterTotal: afterSummary.totalePrevistoCentesimi };
-    }, [swapTarget, previewCandidateId, plan, customRecipes, priceMemory, summary, resolveRecipe, buildUpdatedAssignmentsForRecipe]);
+    const handleRemoveCourse = async (slotId: string, unitId: string, courseIdx: number, recipeName: string) => {
+        const nextAssignments = plan.configurazione.menuAssignments
+            .map((a) => {
+                if (a.slotId !== slotId || a.unitId !== unitId) return a;
+                return { ...a, courses: a.courses.filter((_, idx) => idx !== courseIdx) };
+            })
+            .filter((a) => a.courses.length > 0);
+        await commitAssignments(nextAssignments, `Rimossa portata «${recipeName}»`);
+    };
 
     return (
         <div className="space-y-5 cambusa-step-enter">
@@ -292,25 +279,48 @@ export function CambusaMenuView({
                     </div>
                 </div>
 
-                <Link
-                    to={`/cambusa/${plan.id}/spesa`}
-                    className="group rounded-3xl bg-scout-green hover:bg-scout-green-dark text-white p-4 sm:p-5 flex items-center justify-between gap-4 shadow-sm transition-colors min-h-[84px]"
-                >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                        <span className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
-                            <ShoppingBasket size={24} aria-hidden="true" />
-                        </span>
-                        <div className="min-w-0">
-                            <p className="text-[11px] font-extrabold uppercase tracking-wide text-white/80">
-                                Lista divisa per reparti
-                            </p>
-                            <p className="text-lg font-black leading-tight">
-                                Vai alla Spesa ({summary.items.length} articoli)
-                            </p>
+                {onNavigateToSpesa ? (
+                    <button
+                        type="button"
+                        onClick={onNavigateToSpesa}
+                        className="group rounded-3xl bg-scout-green hover:bg-scout-green-dark text-white p-4 sm:p-5 flex items-center justify-between gap-4 shadow-sm transition-colors min-h-[84px] text-left cursor-pointer"
+                    >
+                        <div className="flex items-center gap-3.5 min-w-0">
+                            <span className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                                <ShoppingBasket size={24} aria-hidden="true" />
+                            </span>
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-extrabold uppercase tracking-wide text-white/80">
+                                    Lista divisa per reparti
+                                </p>
+                                <p className="text-lg font-black leading-tight">
+                                    Vai alla Spesa ({summary.items.length} articoli)
+                                </p>
+                            </div>
                         </div>
-                    </div>
-                    <ArrowRight size={20} className="shrink-0 transition-transform group-hover:translate-x-1" aria-hidden="true" />
-                </Link>
+                        <ArrowRight size={20} className="shrink-0 transition-transform group-hover:translate-x-1" aria-hidden="true" />
+                    </button>
+                ) : (
+                    <Link
+                        to={`/cambusa/${plan.id}/spesa`}
+                        className="group rounded-3xl bg-scout-green hover:bg-scout-green-dark text-white p-4 sm:p-5 flex items-center justify-between gap-4 shadow-sm transition-colors min-h-[84px]"
+                    >
+                        <div className="flex items-center gap-3.5 min-w-0">
+                            <span className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                                <ShoppingBasket size={24} aria-hidden="true" />
+                            </span>
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-extrabold uppercase tracking-wide text-white/80">
+                                    Lista divisa per reparti
+                                </p>
+                                <p className="text-lg font-black leading-tight">
+                                    Vai alla Spesa ({summary.items.length} articoli)
+                                </p>
+                            </div>
+                        </div>
+                        <ArrowRight size={20} className="shrink-0 transition-transform group-hover:translate-x-1" aria-hidden="true" />
+                    </Link>
+                )}
             </div>
 
             {/* Barra azioni menu */}
@@ -371,7 +381,7 @@ export function CambusaMenuView({
                 </div>
 
                 <p className="text-xs font-bold text-gray-500 dark:text-gray-400">
-                    Tocca «Cambia» per vedere subito l&apos;impatto sulla spesa
+                    Personalizza ogni pasto per portate (+ Primo, Secondo, Contorno, Frutta, Dolce) o chiedi all&apos;AI
                 </p>
             </div>
 
@@ -550,129 +560,6 @@ export function CambusaMenuView({
                 )}
             </div>
 
-            {/* Modale anteprima cambio piatto */}
-            {swapTarget && (
-                <section
-                    aria-label="Scegli piatto alternativo"
-                    className="bg-white dark:bg-gray-800 border-2 border-scout-green rounded-3xl p-5 space-y-4 shadow-md"
-                >
-                    <div className="flex items-start justify-between gap-3">
-                        <div>
-                            <h3 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-1.5">
-                                <ArrowLeftRight size={17} className="text-scout-green" />
-                                <span>Scegli una ricetta alternativa compatibile</span>
-                            </h3>
-                            <p className="text-xs text-gray-600 dark:text-gray-300">
-                                Vengono mostrati solo piatti compatibili con attrezzatura, allergie e presenza frigo.
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setSwapTarget(null);
-                                setPreviewCandidateId(null);
-                                setSwapSearch('');
-                            }}
-                            className="min-h-[44px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold cursor-pointer"
-                        >
-                            Chiudi
-                        </button>
-                    </div>
-
-                    <input
-                        type="search"
-                        value={swapSearch}
-                        onChange={(e) => setSwapSearch(e.target.value)}
-                        placeholder="Cerca fra ricette compatibili e ricette del gruppo..."
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm"
-                    />
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {swapAlternatives.map((cand) => (
-                            <button
-                                key={cand.recipe.id}
-                                type="button"
-                                onClick={() => setPreviewCandidateId(cand.recipe.id)}
-                                className={cn(
-                                    'text-left p-3 rounded-2xl border flex items-center gap-3 transition-colors cursor-pointer min-h-[68px]',
-                                    previewCandidateId === cand.recipe.id
-                                        ? 'border-scout-green bg-emerald-50/70 dark:bg-emerald-950/40'
-                                        : 'border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/40'
-                                )}
-                            >
-                                <DishIllustration type={cand.recipe.svgMotif} className="w-10 h-10" />
-                                <div className="min-w-0 flex-1">
-                                    <p className="text-sm font-extrabold text-gray-900 dark:text-white truncate">
-                                        {cand.recipe.nome}
-                                    </p>
-                                    <p className="text-[11px] text-gray-600 dark:text-gray-300 truncate">
-                                        {cand.recipe.tempoPrepMin + cand.recipe.tempoCotturaMin} min · {cand.reasonText}
-                                    </p>
-                                </div>
-                            </button>
-                        ))}
-                        {swapAlternatives.length === 0 && (
-                            <p className="text-xs text-gray-500 col-span-2 py-2">
-                                Nessuna alternativa trovata per questa ricerca. Puoi aggiungere una «Nuova ricetta gruppo».
-                            </p>
-                        )}
-                    </div>
-
-                    {swapDiffPreview && (
-                        <div className="rounded-2xl bg-gray-50 dark:bg-gray-900/70 border border-gray-200 dark:border-gray-700 p-4 space-y-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-xs font-extrabold text-gray-900 dark:text-white">
-                                    Anteprima impatto spesa scegliendo «{swapDiffPreview.candRecipe.nome}»
-                                </p>
-                                <span className="text-xs font-black text-scout-green-dark dark:text-emerald-300">
-                                    Nuovo totale: {formatEuroCents(swapDiffPreview.afterTotal)} (
-                                    {swapDiffPreview.diff.deltaTotaleCentesimi >= 0 ? '+' : ''}
-                                    {formatEuroCents(swapDiffPreview.diff.deltaTotaleCentesimi)})
-                                </span>
-                            </div>
-
-                            {swapDiffPreview.diff.changedLines.length > 0 && (
-                                <ul className="text-xs space-y-1 text-gray-700 dark:text-gray-200">
-                                    {swapDiffPreview.diff.changedLines.slice(0, 6).map((line) => (
-                                        <li key={line.chiaveRiga}>
-                                            • {line.nome}:{' '}
-                                            {line.deltaConfezioni >= 0 ? `+${line.deltaConfezioni}` : line.deltaConfezioni} conf.
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-
-                            <div className="flex justify-end gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setPreviewCandidateId(null)}
-                                    className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold cursor-pointer"
-                                >
-                                    Annulla
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={async () => {
-                                        await commitAssignments(
-                                            swapDiffPreview.nextAssignments,
-                                            `Cambio pasto in «${swapDiffPreview.candRecipe.nome}»`
-                                        );
-                                        setSwapTarget(null);
-                                        setPreviewCandidateId(null);
-                                        setSwapSearch('');
-                                    }}
-                                    className="min-h-[44px] px-4 rounded-xl bg-scout-green text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                                >
-                                    <Check size={15} />
-                                    Conferma cambio
-                                </button>
-                            </div>
-                        </div>
-                    )}
-                </section>
-            )}
-
             {/* Griglia giorni e pasti */}
             <div className="space-y-5">
                 {visibleDates.map((dateStr) => {
@@ -741,31 +628,26 @@ export function CambusaMenuView({
                                     const primaryRecipe = firstCourse
                                         ? firstCourse.recipeSnapshot || resolveRecipe(firstCourse.recipeId)
                                         : undefined;
+                                    const isMainMeal = slot.meal === 'pranzo' || slot.meal === 'cena';
+                                    const addableRoles: MealCourseRole[] = isMainMeal
+                                        ? COURSE_ROLE_ORDER
+                                        : ['frutta', 'dolce'];
 
                                     return (
                                         <article
                                             key={slot.id}
                                             className={cn(
-                                                'bg-white dark:bg-gray-800 border rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-xs',
+                                                'bg-white dark:bg-gray-800 border rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 shadow-xs',
                                                 assign?.blockingIssue
                                                     ? 'border-red-300 dark:border-red-800'
                                                     : 'border-gray-200 dark:border-gray-700'
                                             )}
                                         >
-                                            <div className="flex items-start gap-3.5">
-                                                <DishIllustration
-                                                    type={primaryRecipe?.svgMotif || 'pasta'}
-                                                    size="lg"
-                                                    className="hidden sm:flex"
-                                                />
-                                                <DishIllustration
-                                                    type={primaryRecipe?.svgMotif || 'pasta'}
-                                                    size="md"
-                                                    className="sm:hidden"
-                                                />
-                                                <div className="min-w-0 flex-1 space-y-1">
+                                            <div className="space-y-3">
+                                                {/* Intestazione Pasto */}
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
                                                     <div className="flex flex-wrap items-center gap-1.5">
-                                                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-scout-green-dark dark:text-emerald-300 text-[11px] font-extrabold">
+                                                        <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-scout-green-dark dark:text-emerald-300 text-xs font-black">
                                                             {MEAL_NAMES[slot.meal]}
                                                         </span>
                                                         <span className="text-[11px] font-bold text-gray-500 dark:text-gray-400">
@@ -777,86 +659,167 @@ export function CambusaMenuView({
                                                                 <Lock size={10} /> Bloccato
                                                             </span>
                                                         )}
-                                                        {primaryRecipe?.isSpecialitaCuoco && (
-                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-black">
-                                                                <Award size={10} aria-hidden="true" />
-                                                                <span>
-                                                                    Specialità Cuoco
-                                                                    {primaryRecipe.propostoDa ? ` · ${primaryRecipe.propostoDa}` : ''}
-                                                                </span>
-                                                            </span>
-                                                        )}
                                                     </div>
 
-                                                    {assign?.courses && assign.courses.length > 0 ? (
-                                                        <div className="space-y-1">
-                                                            {assign.courses.map((c, cIdx) => {
-                                                                const r = c.recipeSnapshot || resolveRecipe(c.recipeId);
-                                                                return (
-                                                                    <div key={c.courseId || cIdx} className="flex items-center gap-2">
-                                                                        <h3 className="text-base font-black text-gray-900 dark:text-white leading-snug">
-                                                                            {r?.nome || c.recipeId}
-                                                                        </h3>
-                                                                        {r?.isGroupRecipe && (
-                                                                            <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 text-[10px] font-bold">
-                                                                                Gruppo
-                                                                            </span>
-                                                                        )}
-                                                                    </div>
-                                                                );
-                                                            })}
-                                                        </div>
-                                                    ) : (
-                                                        <p className="text-sm font-bold text-amber-700 dark:text-amber-300">
-                                                            Pasto da scegliere manualmente
-                                                        </p>
-                                                    )}
-
-                                                    {primaryRecipe && (
-                                                        <p className="text-xs text-gray-600 dark:text-gray-300 flex items-center gap-2">
-                                                            <Clock size={12} aria-hidden="true" />
-                                                            <span>{primaryRecipe.tempoPrepMin + primaryRecipe.tempoCotturaMin} min</span>
-                                                            {firstCourse?.reasonText && <span>· {firstCourse.reasonText}</span>}
-                                                        </p>
-                                                    )}
-
-                                                    {firstCourse?.lotOverrides && Object.keys(firstCourse.lotOverrides).length > 0 && (
-                                                        <div className="mt-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200">
-                                                            Variante dedicata per {lots.lots.length - 1} sottogruppo/i con esigenze alimentari
-                                                        </div>
-                                                    )}
-
-                                                    {assign?.blockingIssue && (
-                                                        <div className="mt-1.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 px-2.5 py-1.5 text-xs font-bold text-red-800 dark:text-red-200 flex items-center gap-1.5">
-                                                            <AlertTriangle size={14} className="shrink-0" />
-                                                            <span>{assign.blockingIssue}</span>
-                                                        </div>
+                                                    {!isOfflineView && primaryRecipe && (
+                                                        <button
+                                                            type="button"
+                                                            disabled={busy}
+                                                            onClick={() => void handleToggleLock(slot.id, activeUnitId)}
+                                                            aria-pressed={Boolean(assign?.locked)}
+                                                            className="min-h-[34px] px-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                                        >
+                                                            {assign?.locked ? <Unlock size={12} /> : <Lock size={12} />}
+                                                            <span>{assign?.locked ? 'Sblocca' : 'Blocca'}</span>
+                                                        </button>
                                                     )}
                                                 </div>
+
+                                                {/* Elenco Portate del Pasto (Primo, Secondo, Contorno, Frutta, Dolce) */}
+                                                {assign?.courses && assign.courses.length > 0 ? (
+                                                    <div className="space-y-2">
+                                                        {assign.courses.map((c, cIdx) => {
+                                                            const r = c.recipeSnapshot || resolveRecipe(c.recipeId);
+                                                            const role = c.courseRole || inferCourseRoleFromRecipe(r);
+                                                            const roleMeta = COURSE_ROLE_META[role];
+                                                            return (
+                                                                <div
+                                                                    key={c.courseId || cIdx}
+                                                                    className="rounded-2xl border border-gray-100 dark:border-gray-700/80 bg-gray-50/60 dark:bg-gray-900/40 p-2.5 flex items-start gap-3"
+                                                                >
+                                                                    <DishIllustration
+                                                                        type={r?.svgMotif || 'pasta'}
+                                                                        size="sm"
+                                                                    />
+                                                                    <div className="min-w-0 flex-1 space-y-1">
+                                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                                            <span
+                                                                                className={cn(
+                                                                                    'px-2 py-0.5 rounded-md text-[10px] font-black',
+                                                                                    roleMeta.badgeCls
+                                                                                )}
+                                                                            >
+                                                                                {roleMeta.shortLabel}
+                                                                            </span>
+                                                                            {r?.isSpecialitaCuoco && (
+                                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-black">
+                                                                                    <Award size={10} aria-hidden="true" />
+                                                                                    <span>
+                                                                                        Specialità Cuoco
+                                                                                        {r.propostoDa ? ` · ${r.propostoDa}` : ''}
+                                                                                    </span>
+                                                                                </span>
+                                                                            )}
+                                                                            {r?.isGroupRecipe && !r?.isSpecialitaCuoco && (
+                                                                                <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 text-[10px] font-bold">
+                                                                                    Gruppo / AI
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                        <h3 className="text-sm font-black text-gray-900 dark:text-white leading-snug">
+                                                                            {r?.nome || c.recipeId}
+                                                                        </h3>
+                                                                        {r && (
+                                                                            <p className="text-[11px] text-gray-600 dark:text-gray-300 flex items-center gap-1.5">
+                                                                                <Clock size={11} aria-hidden="true" />
+                                                                                <span>{r.tempoPrepMin + r.tempoCotturaMin} min</span>
+                                                                                {c.reasonText && <span className="truncate">· {c.reasonText}</span>}
+                                                                            </p>
+                                                                        )}
+                                                                    </div>
+                                                                    {!isOfflineView && (
+                                                                        <div className="flex items-center gap-1 shrink-0">
+                                                                            <button
+                                                                                type="button"
+                                                                                disabled={busy}
+                                                                                onClick={() =>
+                                                                                    setPortataPicker({
+                                                                                        slotId: slot.id,
+                                                                                        unitId: activeUnitId,
+                                                                                        mode: 'replace',
+                                                                                        role,
+                                                                                        courseIdx: cIdx,
+                                                                                        currentRecipeId: c.recipeId,
+                                                                                    })
+                                                                                }
+                                                                                className="min-h-[36px] px-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-scout-green text-[11px] font-bold text-gray-800 dark:text-gray-100 cursor-pointer"
+                                                                            >
+                                                                                Cambia
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                disabled={busy}
+                                                                                onClick={() =>
+                                                                                    void handleRemoveCourse(
+                                                                                        slot.id,
+                                                                                        activeUnitId,
+                                                                                        cIdx,
+                                                                                        r?.nome || c.recipeId
+                                                                                    )
+                                                                                }
+                                                                                aria-label={`Rimuovi portata ${r?.nome || roleMeta.shortLabel}`}
+                                                                                className="min-w-[36px] min-h-[36px] rounded-xl text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center justify-center cursor-pointer"
+                                                                            >
+                                                                                <Trash2 size={14} />
+                                                                            </button>
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                ) : (
+                                                    <div className="rounded-2xl border border-dashed border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-amber-950/20 p-3 flex items-center justify-between gap-2">
+                                                        <p className="text-xs font-bold text-amber-800 dark:text-amber-200">
+                                                            Nessuna portata inserita — scegli sotto cosa aggiungere
+                                                        </p>
+                                                    </div>
+                                                )}
+
+                                                {firstCourse?.lotOverrides && Object.keys(firstCourse.lotOverrides).length > 0 && (
+                                                    <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                                                        Variante dedicata per {lots.lots.length - 1} sottogruppo/i con esigenze alimentari
+                                                    </div>
+                                                )}
+
+                                                {assign?.blockingIssue && (
+                                                    <div className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 px-2.5 py-1.5 text-xs font-bold text-red-800 dark:text-red-200 flex items-center gap-1.5">
+                                                        <AlertTriangle size={14} className="shrink-0" />
+                                                        <span>{assign.blockingIssue}</span>
+                                                    </div>
+                                                )}
                                             </div>
 
+                                            {/* Barra + Aggiungi portata (Primo, Secondo, Contorno, Frutta, Dolce) + azioni rapide */}
                                             {!isOfflineView && (
-                                                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100 dark:border-gray-700/80">
-                                                    <button
-                                                        type="button"
-                                                        disabled={busy}
-                                                        onClick={() => {
-                                                            setSwapTarget({
-                                                                slotId: slot.id,
-                                                                unitId: activeUnitId,
-                                                                courseIdx: 0,
-                                                                currentRecipeId: firstCourse?.recipeId || '',
-                                                            });
-                                                            setPreviewCandidateId(null);
-                                                        }}
-                                                        className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 hover:border-scout-green text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                                                    >
-                                                        <ChefHat size={14} aria-hidden="true" />
-                                                        <span>{primaryRecipe ? 'Cambia' : 'Scegli piatto'}</span>
-                                                    </button>
+                                                <div className="space-y-2 pt-2.5 border-t border-gray-100 dark:border-gray-700/80">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <span className="text-[10px] font-extrabold uppercase tracking-wide text-gray-500 dark:text-gray-400 mr-0.5">
+                                                            + Portata:
+                                                        </span>
+                                                        {addableRoles.map((role) => (
+                                                            <button
+                                                                key={role}
+                                                                type="button"
+                                                                disabled={busy}
+                                                                onClick={() =>
+                                                                    setPortataPicker({
+                                                                        slotId: slot.id,
+                                                                        unitId: activeUnitId,
+                                                                        mode: 'add',
+                                                                        role,
+                                                                    })
+                                                                }
+                                                                className="min-h-[34px] px-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:border-scout-green text-[11px] font-extrabold text-gray-800 dark:text-gray-200 inline-flex items-center gap-1 cursor-pointer"
+                                                            >
+                                                                <Plus size={12} className="text-scout-green" aria-hidden="true" />
+                                                                <span>{COURSE_ROLE_META[role].shortLabel}</span>
+                                                            </button>
+                                                        ))}
+                                                    </div>
 
-                                                    {primaryRecipe && (
-                                                        <>
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        {primaryRecipe && (
                                                             <button
                                                                 type="button"
                                                                 disabled={busy}
@@ -878,39 +841,28 @@ export function CambusaMenuView({
                                                                     );
                                                                     await commitAssignments(nextAssignments, `Proposta alternativa: «${nextCand.recipe.nome}»`);
                                                                 }}
-                                                                className="min-h-[44px] px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                                                className="min-h-[38px] px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                                                             >
-                                                                <Sparkles size={14} aria-hidden="true" />
+                                                                <Sparkles size={13} aria-hidden="true" />
                                                                 <span>Altra proposta</span>
                                                             </button>
+                                                        )}
 
-                                                            <button
-                                                                type="button"
-                                                                disabled={busy}
-                                                                onClick={() => {
-                                                                    setRecipeModalMode('specialita');
-                                                                    setRecipeModalDefaultSlotId(slot.id);
-                                                                    setShowRecipeModal(true);
-                                                                }}
-                                                                className="min-h-[44px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                                                                title="Assegna una ricetta di Specialità Cuoco a questo pasto"
-                                                            >
-                                                                <Award size={14} aria-hidden="true" />
-                                                                <span>Specialità</span>
-                                                            </button>
-
-                                                            <button
-                                                                type="button"
-                                                                disabled={busy}
-                                                                onClick={() => void handleToggleLock(slot.id, activeUnitId)}
-                                                                aria-pressed={Boolean(assign?.locked)}
-                                                                className="min-h-[44px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer ml-auto"
-                                                            >
-                                                                {assign?.locked ? <Unlock size={14} /> : <Lock size={14} />}
-                                                                <span>{assign?.locked ? 'Sblocca' : 'Blocca'}</span>
-                                                            </button>
-                                                        </>
-                                                    )}
+                                                        <button
+                                                            type="button"
+                                                            disabled={busy}
+                                                            onClick={() => {
+                                                                setRecipeModalMode('specialita');
+                                                                setRecipeModalDefaultSlotId(slot.id);
+                                                                setShowRecipeModal(true);
+                                                            }}
+                                                            className="min-h-[38px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                                                            title="Assegna una ricetta di Specialità Cuoco a questo pasto"
+                                                        >
+                                                            <Award size={13} aria-hidden="true" />
+                                                            <span>Specialità</span>
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             )}
                                         </article>
@@ -921,6 +873,59 @@ export function CambusaMenuView({
                     );
                 })}
             </div>
+
+            {portataPicker && (() => {
+                const targetSlot = plan.configurazione.pasti.find((s) => s.id === portataPicker.slotId);
+                if (!targetSlot) return null;
+                return (
+                    <PortataPickerModal
+                        plan={plan}
+                        summary={summary}
+                        slot={targetSlot}
+                        slotLabel={`${formatCompactDateIt(targetSlot.date)} · ${MEAL_NAMES[targetSlot.meal]}`}
+                        unitId={portataPicker.unitId}
+                        initialRole={portataPicker.role}
+                        mode={portataPicker.mode}
+                        courseIdx={portataPicker.courseIdx}
+                        currentRecipeId={portataPicker.currentRecipeId}
+                        customRecipes={customRecipes}
+                        priceMemory={priceMemory}
+                        allowRemoteAi={allowRemoteAi}
+                        onPreviewNextAssignments={(role, rec) =>
+                            buildUpdatedAssignmentsForRecipe(
+                                portataPicker.slotId,
+                                portataPicker.unitId,
+                                portataPicker.courseIdx ?? 0,
+                                rec,
+                                portataPicker.mode === 'add' ? 'add_course' : 'replace',
+                                role
+                            )
+                        }
+                        onConfirmRecipe={async (role, rec) => {
+                            const nextAssigns = buildUpdatedAssignmentsForRecipe(
+                                portataPicker.slotId,
+                                portataPicker.unitId,
+                                portataPicker.courseIdx ?? 0,
+                                rec,
+                                portataPicker.mode === 'add' ? 'add_course' : 'replace',
+                                role
+                            );
+                            await commitAssignments(
+                                nextAssigns,
+                                `${portataPicker.mode === 'add' ? 'Aggiunta' : 'Aggiornata'} portata ${COURSE_ROLE_META[role].shortLabel}: «${rec.nome}»`
+                            );
+                        }}
+                        onOpenSpecialitaOrCustom={(m) => {
+                            const sId = portataPicker.slotId;
+                            setPortataPicker(null);
+                            setRecipeModalMode(m);
+                            setRecipeModalDefaultSlotId(sId);
+                            setShowRecipeModal(true);
+                        }}
+                        onClose={() => setPortataPicker(null)}
+                    />
+                );
+            })()}
 
             {showRecipeModal && (
                 <GroupRecipeModal

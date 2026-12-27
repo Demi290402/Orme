@@ -3,6 +3,7 @@ import {
     CambusaPlanConfig,
     DietaryLot,
     MealCourseAssignment,
+    MealCourseRole,
     MealSlotAssignment,
     MealSlotConfig,
     RecipeDefinition,
@@ -18,6 +19,85 @@ import { getActivitiesForDate } from './activities';
 import { getIngredientById } from './ingredients';
 import { RECIPE_CATALOG, getRecipeById } from './catalog';
 import { BrancaType } from '@/types';
+
+export const COURSE_ROLE_ORDER: MealCourseRole[] = ['primo', 'secondo', 'contorno', 'frutta', 'dolce'];
+
+export const COURSE_ROLE_META: Record<
+    MealCourseRole,
+    { label: string; shortLabel: string; badgeCls: string; description: string }
+> = {
+    primo: {
+        label: 'Primo piatto',
+        shortLabel: 'Primo',
+        badgeCls: 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200',
+        description: 'Pasta, riso, pastina, zuppe o piatti unici',
+    },
+    secondo: {
+        label: 'Secondo piatto',
+        shortLabel: 'Secondo',
+        badgeCls: 'bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200',
+        description: 'Cotolette, frittate, pollo, polpette, legumi o panini completi',
+    },
+    contorno: {
+        label: 'Contorno / Verdure',
+        shortLabel: 'Contorno',
+        badgeCls: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200',
+        description: 'Insalate, patate al forno, pomodori, cetrioli o verdure saltate',
+    },
+    frutta: {
+        label: 'Frutta e verdura',
+        shortLabel: 'Frutta',
+        badgeCls: 'bg-lime-100 text-lime-900 dark:bg-lime-950/60 dark:text-lime-200',
+        description: 'Frutta fresca di stagione, macedonia o ortaggi crudi',
+    },
+    dolce: {
+        label: 'Dolce',
+        shortLabel: 'Dolce',
+        badgeCls: 'bg-purple-100 text-purple-900 dark:bg-purple-950/60 dark:text-purple-200',
+        description: 'Crepes, tiramisù, mele al cioccolato, biscotti o yogurt',
+    },
+};
+
+export function inferCourseRoleFromRecipe(recipe?: RecipeDefinition): MealCourseRole {
+    if (!recipe) return 'primo';
+    if (recipe.categoria === 'dolce' || recipe.svgMotif === 'dolce') return 'dolce';
+    if (recipe.categoria === 'contorno') return 'contorno';
+    if (recipe.categoria === 'extra' || recipe.svgMotif === 'frutta') return 'frutta';
+    if (recipe.categoria === 'secondo') return 'secondo';
+    return 'primo';
+}
+
+export function recipeMatchesCourseRole(recipe: RecipeDefinition, role: MealCourseRole): boolean {
+    switch (role) {
+        case 'primo':
+            return (
+                recipe.categoria === 'primo' ||
+                recipe.categoria === 'piatto_unico' ||
+                recipe.categoria === 'colazione' ||
+                recipe.categoria === 'pranzo_al_sacco'
+            );
+        case 'secondo':
+            return (
+                recipe.categoria === 'secondo' ||
+                recipe.categoria === 'piatto_unico' ||
+                recipe.categoria === 'pranzo_al_sacco'
+            );
+        case 'contorno':
+            return recipe.categoria === 'contorno';
+        case 'frutta':
+            return (
+                recipe.categoria === 'extra' ||
+                recipe.svgMotif === 'frutta' ||
+                (recipe.categoria === 'contorno' && recipe.cottura === 'nessuna')
+            );
+        case 'dolce':
+            return (
+                recipe.categoria === 'dolce' ||
+                recipe.svgMotif === 'dolce' ||
+                (recipe.isSpecialitaCuoco === true && (recipe.categoria === 'spuntino' || recipe.categoria === 'colazione'))
+            );
+    }
+}
 
 export interface ScoredRecipeCandidate {
     recipe: RecipeDefinition;
@@ -131,10 +211,10 @@ function findBestCandidatesForLot(params: {
     for (const recipe of allRecipes) {
         if (!Array.isArray(recipe.momentiAdatti) || !recipe.momentiAdatti.includes(slot.meal)) continue;
         if (!Array.isArray(recipe.ingredienti)) continue;
-        // Evita di proporre contorni o extra da soli come portata principale
+        // Evita di proporre contorni, dolci o extra da soli come portata principale
         if (
             (slot.meal === 'pranzo' || slot.meal === 'cena') &&
-            (recipe.categoria === 'contorno' || recipe.categoria === 'extra')
+            (recipe.categoria === 'contorno' || recipe.categoria === 'extra' || recipe.categoria === 'dolce')
         ) {
             continue;
         }
@@ -416,6 +496,7 @@ export function generateMenuAssignments(
             const courses: MealCourseAssignment[] = [
                 {
                     courseId: `${slot.id}_${u.unitId}_c1`,
+                    courseRole: inferCourseRoleFromRecipe(chosenMain.recipe),
                     recipeId: chosenMain.recipe.id,
                     recipeVersion: chosenMain.recipe.version,
                     recipeSnapshot: chosenMain.recipe,
@@ -424,16 +505,23 @@ export function generateMenuAssignments(
                 },
             ];
 
-            // Aggiungi un contorno leggero per pranzo/cena se non è già un piatto al sacco completo e c'è compatibilità
-            if (
-                (slot.meal === 'pranzo' || slot.meal === 'cena') &&
-                slot.source === 'cucina_noi' &&
-                chosenMain.recipe.categoria === 'primo'
-            ) {
-                const sideCandidates = allRecipes.filter(
+            // Supporta portate multiple preimpostate su pranzo/cena (es. Primo + Secondo + Contorno + Frutta + Dolce)
+            const requestedRoles =
+                (slot.meal === 'pranzo' || slot.meal === 'cena') && slot.source === 'cucina_noi'
+                    ? plan.configurazione.defaultMainCourses && plan.configurazione.defaultMainCourses.length > 0
+                        ? plan.configurazione.defaultMainCourses
+                        : chosenMain.recipe.categoria === 'primo'
+                        ? (['primo', 'contorno'] as MealCourseRole[])
+                        : []
+                    : [];
+
+            for (const role of requestedRoles) {
+                if (courses.some((c) => c.courseRole === role)) continue;
+                const usedIds = new Set(courses.map((c) => c.recipeId));
+                const roleCandidates = allRecipes.filter(
                     (r) =>
-                        r.categoria === 'contorno' &&
-                        r.momentiAdatti.includes(slot.meal) &&
+                        !usedIds.has(r.id) &&
+                        recipeMatchesCourseRole(r, role) &&
                         evaluateRecipeCompatibility({
                             recipe: r,
                             source: slot.source,
@@ -443,14 +531,19 @@ export function generateMenuAssignments(
                             preferenceExcludedIngredientIds: prefExclusions,
                         }).compatible
                 );
-                if (sideCandidates.length > 0) {
-                    const side = sideCandidates[hashSeed(`${slot.id}:side`, plan.configurazione.proposalSeed) % sideCandidates.length];
+                if (roleCandidates.length > 0) {
+                    const picked =
+                        roleCandidates[
+                            hashSeed(`${slot.id}:${role}`, plan.configurazione.proposalSeed) %
+                                roleCandidates.length
+                        ];
                     courses.push({
-                        courseId: `${slot.id}_${u.unitId}_c2`,
-                        recipeId: side.id,
-                        recipeVersion: side.version,
-                        recipeSnapshot: side,
-                        reasonText: explainRecipeChoice(side, plan.configurazione),
+                        courseId: `${slot.id}_${u.unitId}_${role}`,
+                        courseRole: role,
+                        recipeId: picked.id,
+                        recipeVersion: picked.version,
+                        recipeSnapshot: picked,
+                        reasonText: explainRecipeChoice(picked, plan.configurazione),
                     });
                 }
             }
@@ -518,4 +611,73 @@ export function getCompatibleAlternatives(
         recentRecipeIds: [],
         prefExclusions,
     }).filter((c) => c.recipe.id !== excludeRecipeId);
+}
+
+/**
+ * Restituisce i consigli preimpostati compatibili per una portata specifica
+ * (Primo, Secondo, Contorno, Frutta e verdura, Dolce).
+ */
+export function getCompatibleAlternativesForRole(
+    plan: CambusaPlan,
+    slotId: string,
+    unitId: string,
+    courseRole: MealCourseRole,
+    customRecipes: RecipeDefinition[] = [],
+    excludeRecipeId?: string
+): ScoredRecipeCandidate[] {
+    const slot = plan.configurazione.pasti.find((s) => s.id === slotId);
+    if (!slot) return [];
+    const att = resolveSlotAttendance(plan.branca, plan.configurazione, slot);
+    const portions = unitId === 'comune' ? att.cookedPorzioni : att.perUnitCooked[unitId] || 0;
+    if (portions <= 0) return [];
+
+    const lotsRes = computeDietaryLots(
+        portions,
+        plan.vincoliRiservati,
+        unitId === 'comune' ? undefined : unitId
+    );
+    const baseLot = lotsRes.lots.find((l) => l.isBase) || lotsRes.lots[0];
+    if (!baseLot) return [];
+
+    const { kitchen } = getEffectiveKitchenForSlot(plan.configurazione, slot.date, unitId);
+    const allRecipes = Array.from(getAllRecipesMap(customRecipes).values());
+    const prefExclusions = extractPreferenceExclusions(plan.vincoliRiservati);
+    const pantryIds = new Set(
+        (plan.configurazione.dispensa || []).filter((d) => d.quantita > 0).map((d) => d.ingredientId)
+    );
+
+    const out: ScoredRecipeCandidate[] = [];
+    for (const recipe of allRecipes) {
+        if (recipe.id === excludeRecipeId) continue;
+        if (!recipeMatchesCourseRole(recipe, courseRole)) continue;
+        // Per pasti al sacco, consenti solo ricette trasportabili (eccetto frutta/dolce già semplici)
+        if (slot.source === 'sacco_nostro' && !recipe.trasportabile) continue;
+
+        const compat = evaluateRecipeCompatibility({
+            recipe,
+            source: slot.source,
+            kitchen,
+            lot: baseLot,
+            totalSlotPortions: portions,
+            preferenceExcludedIngredientIds: prefExclusions,
+        });
+        if (!compat.compatible) continue;
+
+        let score = 100;
+        if (compat.hasUncertainAllergenTraces) score -= 40;
+        score -= compat.preferencePenalty;
+        if (recipe.isFacileVeloce) score += 20;
+        if (recipe.isGroupRecipe) score += 10;
+        if (recipe.ingredienti.some((ri) => pantryIds.has(ri.ingredientId))) score += 14;
+        if (recipe.tempoPrepMin + recipe.tempoCotturaMin <= 22) score += 8;
+
+        out.push({
+            recipe,
+            score,
+            reasonText: explainRecipeChoice(recipe, plan.configurazione),
+            hasUncertainTraces: compat.hasUncertainAllergenTraces,
+        });
+    }
+
+    return out.sort((a, b) => b.score - a.score || a.recipe.nome.localeCompare(b.recipe.nome));
 }

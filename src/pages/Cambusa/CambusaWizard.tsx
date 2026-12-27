@@ -39,7 +39,11 @@ import {
     defaultCookingModeForBranca,
     defaultKitchenForMode,
 } from '@/lib/cambusa/planDefaults';
-import { generateMenuAssignments } from '@/lib/cambusa/planner';
+import {
+    COURSE_ROLE_META,
+    COURSE_ROLE_ORDER,
+    generateMenuAssignments,
+} from '@/lib/cambusa/planner';
 import { calculateShoppingSummary } from '@/lib/cambusa/shopping';
 import {
     listGroupCustomRecipes,
@@ -57,6 +61,7 @@ import {
     KitchenEquipmentId,
     KitchenProfile,
     MealSlotConfig,
+    MealCourseRole,
     MealSource,
     MealType,
     PantryEntry,
@@ -1464,8 +1469,54 @@ export function CambusaWizard() {
                             <div>
                                 <h2 className="text-xl font-black text-gray-900 dark:text-white">A quali pasti pensiamo noi?</h2>
                                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-1">
-                                    Tocca i piatti illustrati per accenderli in cambusa, o distingui sacco, casa e struttura ospitante.
+                                    Tocca i piatti illustrati per accenderli in cambusa, scegli le portate di pranzi/cene e aggiungi eventuali attività.
                                 </p>
+                            </div>
+
+                            {/* Portate preimpostate per Pranzi e Cene (Primo, Secondo, Contorno, Frutta, Dolce) */}
+                            <div className="rounded-2xl border border-amber-200/80 dark:border-amber-900/50 bg-[#FAF8F4] dark:bg-gray-900/50 p-3.5 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-xs font-black text-gray-900 dark:text-white">
+                                        Portate automatiche per Pranzo e Cena
+                                    </span>
+                                    <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                                        Sempre modificabili una per una nel menu
+                                    </span>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {COURSE_ROLE_ORDER.map((role) => {
+                                        const activeRoles: MealCourseRole[] =
+                                            plan.configurazione.defaultMainCourses &&
+                                            plan.configurazione.defaultMainCourses.length > 0
+                                                ? plan.configurazione.defaultMainCourses
+                                                : ['primo', 'contorno'];
+                                        const isOn = activeRoles.includes(role);
+                                        return (
+                                            <button
+                                                key={role}
+                                                type="button"
+                                                onClick={() => {
+                                                    const next = isOn
+                                                        ? activeRoles.length > 1
+                                                            ? activeRoles.filter((r) => r !== role)
+                                                            : activeRoles
+                                                        : [...activeRoles, role];
+                                                    updateConfig((c) => ({ ...c, defaultMainCourses: next }));
+                                                }}
+                                                aria-pressed={isOn}
+                                                className={cn(
+                                                    'min-h-[38px] px-3 rounded-xl text-xs font-extrabold border transition-colors inline-flex items-center gap-1.5 cursor-pointer',
+                                                    isOn
+                                                        ? 'bg-scout-green text-white border-scout-green'
+                                                        : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700'
+                                                )}
+                                            >
+                                                {isOn && <Check size={13} strokeWidth={3} aria-hidden="true" />}
+                                                <span>{COURSE_ROLE_META[role].shortLabel}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
                             </div>
 
                             <MealPlatesSelector

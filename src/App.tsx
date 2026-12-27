@@ -27,6 +27,7 @@ const Settings = lazy(() => import('@/pages/Settings'));
 const PrivacyPolicy = lazy(() => import('@/pages/PrivacyPolicy'));
 const Inventario = lazy(() => import('@/pages/Inventario'));
 const Cambusa = lazy(() => import('@/pages/Cambusa'));
+const CambusaGuestPage = lazy(() => import('@/pages/Cambusa/CambusaGuestPage'));
 const ListaAttesa = lazy(() => import('@/pages/ListaAttesa/ListaAttesa'));
 const PersonalizzaFormIscrizione = lazy(() => import('@/pages/ListaAttesa/PersonalizzaFormIscrizione'));
 const IscrizionePubblica = lazy(() => import('@/pages/Public/IscrizionePubblica'));
@@ -43,7 +44,8 @@ function SmartwatchRedirector() {
             location.pathname === '/login' ||
             location.pathname === '/register' ||
             location.pathname === '/privacy' ||
-            location.pathname.startsWith('/iscrizione');
+            location.pathname.startsWith('/iscrizione') ||
+            location.pathname.startsWith('/cambusa-ospite');
 
         if (isSmartwatch && viewMode !== 'full' && !excluded) {
             navigate('/watch', { replace: true });
@@ -101,6 +103,7 @@ function App() {
                             <Route path="/come-funziona" element={<Layout><Guide /></Layout>} />
                             <Route path="/privacy" element={<PrivacyPolicy />} />
                             <Route path="/iscrizione/:groupId" element={<IscrizionePubblica />} />
+                            <Route path="/cambusa-ospite/:token" element={<CambusaGuestPage />} />
 
                             {/* Account routes (autenticato) */}
                             <Route path="/profile" element={<ProtectedRoute><Layout><Profile /></Layout></ProtectedRoute>} />

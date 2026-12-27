@@ -346,6 +346,7 @@ function readRawBody(req) {
 
 export function createMockSupabaseServer(initialConfig = {}) {
     let db = createSyntheticDataset();
+    db.cambusa_external_shares = db.cambusa_external_shares || [];
     let config = {
         akelaEnabled: true,
         akelaDailyMax: 25,
@@ -696,6 +697,7 @@ export function createMockSupabaseServer(initialConfig = {}) {
             // ─── AUDIT CONTROL ENDPOINTS ───────────────────────────
             if (pathname === '/__audit/reset' && req.method === 'POST') {
                 db = createSyntheticDataset();
+                db.cambusa_external_shares = db.cambusa_external_shares || [];
                 fakeMailerOutbox.length = 0;
                 serverLogs.length = 0;
                 akelaExternalCalls.length = 0;
@@ -962,6 +964,207 @@ export function createMockSupabaseServer(initialConfig = {}) {
                     }
 
                     return sendJson(res, 200, genericResponse);
+                }
+
+                // ─── EXTERNAL GUEST CAMBUSA RPCs (anon / authenticated, strictly token-scoped) ─
+                if (fnName === 'get_cambusa_by_external_token') {
+                    const cleanToken = String(args.p_token || '').trim();
+                    if (cleanToken.length < 20) {
+                        return sendJson(res, 200, { status: 'invalid_or_expired' });
+                    }
+                    const hash = sha256Hex(cleanToken);
+                    const nowMs = Date.now();
+                    const share = (db.cambusa_external_shares || []).find(
+                        (s) => s.token_hash === hash && !s.revoked_at && new Date(s.expires_at).getTime() > nowMs
+                    );
+                    if (!share) {
+                        return sendJson(res, 200, { status: 'invalid_or_expired' });
+                    }
+                    const plan = db.cambusa_piani.find(
+                        (p) => p.id === share.piano_id && String(p.group_id) === String(share.group_id)
+                    );
+                    if (!plan) {
+                        return sendJson(res, 200, { status: 'invalid_or_expired' });
+                    }
+                    share.last_used_at = new Date().toISOString();
+                    const rows = db.cambusa_spesa_righe
+                        .filter((r) => r.piano_id === plan.id && String(r.group_id) === String(plan.group_id))
+                        .sort((a, b) => String(a.reparto).localeCompare(String(b.reparto)) || String(a.nome).localeCompare(String(b.nome)));
+
+                    if (share.scope === 'solo_spesa') {
+                        return sendJson(res, 200, {
+                            status: 'ok',
+                            share: { label: share.label, scope: share.scope, expires_at: share.expires_at },
+                            plan: {
+                                id: plan.id,
+                                titolo: plan.titolo,
+                                branca: plan.branca,
+                                attivita_tipo: plan.attivita_tipo,
+                                data_inizio: plan.data_inizio,
+                                data_fine: plan.data_fine,
+                                stato: plan.stato,
+                                revisione: plan.revisione,
+                                finestre_spesa: plan.configurazione?.finestreSpesa ?? [],
+                                negozi: plan.configurazione?.negozi ?? [],
+                                extra_manuali: plan.configurazione?.extraManuali ?? [],
+                                updated_at: plan.updated_at,
+                            },
+                            vincoli: null,
+                            spesa_righe: rows,
+                        });
+                    }
+
+                    const vin = db.cambusa_vincoli_riservati.find(
+                        (v) => v.piano_id === plan.id && String(v.group_id) === String(plan.group_id)
+                    );
+                    return sendJson(res, 200, {
+                        status: 'ok',
+                        share: { label: share.label, scope: share.scope, expires_at: share.expires_at },
+                        plan: {
+                            id: plan.id,
+                            titolo: plan.titolo,
+                            branca: plan.branca,
+                            attivita_tipo: plan.attivita_tipo,
+                            data_inizio: plan.data_inizio,
+                            data_fine: plan.data_fine,
+                            stato: plan.stato,
+                            revisione: plan.revisione,
+                            configurazione: plan.configurazione,
+                            created_at: plan.created_at,
+                            updated_at: plan.updated_at,
+                        },
+                        vincoli: vin
+                            ? {
+                                  verifica_staff_stato: vin.verifica_staff_stato,
+                                  vincoli: vin.vincoli,
+                                  sovrapposizioni: vin.sovrapposizioni,
+                              }
+                            : null,
+                        spesa_righe: rows,
+                    });
+                }
+
+                if (fnName === 'guest_sync_cambusa_checkoff') {
+                    const hash = sha256Hex(String(args.p_token || '').trim());
+                    const nowMs = Date.now();
+                    const share = (db.cambusa_external_shares || []).find(
+                        (s) => s.token_hash === hash && !s.revoked_at && new Date(s.expires_at).getTime() > nowMs
+                    );
+                    if (!share) {
+                        return sendJson(res, 403, { code: '42501', message: 'Link esterno non valido o scaduto.' });
+                    }
+                    const row = db.cambusa_spesa_righe.find(
+                        (r) => r.id === args.p_riga_id && r.piano_id === share.piano_id && String(r.group_id) === String(share.group_id)
+                    );
+                    if (!row) {
+                        return sendJson(res, 200, { status: 'not_found' });
+                    }
+                    if (args.p_op_id && row.last_op_id === args.p_op_id) {
+                        return sendJson(res, 200, { status: 'idempotent_ok', row });
+                    }
+                    if (
+                        args.p_expected_revision !== null &&
+                        args.p_expected_revision !== undefined &&
+                        Number(row.riga_revisione) !== Number(args.p_expected_revision)
+                    ) {
+                        return sendJson(res, 200, { status: 'conflict', serverRow: row });
+                    }
+                    const preso = Boolean(args.p_preso);
+                    const qConf = Math.max(0, Number(args.p_quantita_presa_confezioni ?? 0));
+                    const qUni = Math.max(0, Number(args.p_quantita_presa_unita ?? 0));
+                    row.preso = preso;
+                    row.quantita_presa_confezioni = qConf;
+                    row.quantita_presa_unita = qUni;
+                    row.stato_riga = preso ? 'preso' : qConf > 0 || qUni > 0 ? 'parziale' : 'da_comprare';
+                    if (args.p_prezzo_unitario_centesimi !== null && args.p_prezzo_unitario_centesimi !== undefined) {
+                        row.prezzo_unitario_centesimi = Number(args.p_prezzo_unitario_centesimi);
+                    }
+                    if (args.p_prezzo_origine !== null && args.p_prezzo_origine !== undefined) {
+                        row.prezzo_origine = String(args.p_prezzo_origine);
+                    }
+                    if (args.p_verifica_etichetta_fatta !== null && args.p_verifica_etichetta_fatta !== undefined) {
+                        row.verifica_etichetta_fatta = Boolean(args.p_verifica_etichetta_fatta);
+                    }
+                    if (args.p_negozio_id !== null && args.p_negozio_id !== undefined) {
+                        row.negozio_id = args.p_negozio_id;
+                    }
+                    row.riga_revisione = Number(row.riga_revisione || 1) + 1;
+                    row.last_op_id = args.p_op_id ?? null;
+                    row.updated_at = new Date().toISOString();
+                    return sendJson(res, 200, { status: 'ok', row });
+                }
+
+                if (fnName === 'guest_save_cambusa_plan') {
+                    const hash = sha256Hex(String(args.p_token || '').trim());
+                    const nowMs = Date.now();
+                    const share = (db.cambusa_external_shares || []).find(
+                        (s) => s.token_hash === hash && !s.revoked_at && new Date(s.expires_at).getTime() > nowMs
+                    );
+                    if (!share) {
+                        return sendJson(res, 403, { code: '42501', message: 'Link esterno non valido o scaduto.' });
+                    }
+                    const plan = db.cambusa_piani.find(
+                        (p) => p.id === share.piano_id && String(p.group_id) === String(share.group_id)
+                    );
+                    if (!plan) {
+                        return sendJson(res, 403, { code: '42501', message: 'Cambusa non trovata.' });
+                    }
+                    const incomingCfg = args.p_configurazione || {};
+                    if (share.scope === 'solo_spesa') {
+                        plan.configurazione = {
+                            ...(plan.configurazione || {}),
+                            extraManuali: Array.isArray(incomingCfg.extraManuali) ? incomingCfg.extraManuali : [],
+                        };
+                    } else {
+                        plan.configurazione = incomingCfg;
+                    }
+                    plan.revisione = Number(plan.revisione || 1) + 1;
+                    plan.updated_at = new Date().toISOString();
+
+                    const staleIds = Array.isArray(args.p_stale_row_ids) ? new Set(args.p_stale_row_ids) : new Set();
+                    if (staleIds.size > 0) {
+                        db.cambusa_spesa_righe = db.cambusa_spesa_righe.filter(
+                            (r) =>
+                                !(
+                                    staleIds.has(r.id) &&
+                                    r.piano_id === plan.id &&
+                                    String(r.group_id) === String(plan.group_id) &&
+                                    !r.preso &&
+                                    Number(r.quantita_presa_confezioni || 0) === 0 &&
+                                    (share.scope === 'menu_e_spesa' || Boolean(r.is_manuale))
+                                )
+                        );
+                    }
+
+                    const incomingRows = Array.isArray(args.p_spesa_righe) ? args.p_spesa_righe : [];
+                    const scopedItems = incomingRows
+                        .filter((it) => share.scope === 'menu_e_spesa' || Boolean(it.is_manuale))
+                        .map((it) => ({
+                            ...it,
+                            piano_id: plan.id,
+                            group_id: String(plan.group_id),
+                        }));
+                    if (scopedItems.length > 0) {
+                        upsertByConflictCols(db.cambusa_spesa_righe, scopedItems, ['piano_id', 'chiave_riga'], (item) => ({
+                            id: crypto.randomUUID(),
+                            ...item,
+                            piano_id: plan.id,
+                            group_id: String(plan.group_id),
+                            riga_revisione: 1,
+                            last_op_id: null,
+                            updated_at: new Date().toISOString(),
+                        }));
+                    }
+
+                    const savedRows = db.cambusa_spesa_righe
+                        .filter((r) => r.piano_id === plan.id && String(r.group_id) === String(plan.group_id))
+                        .sort((a, b) => String(a.reparto).localeCompare(String(b.reparto)) || String(a.nome).localeCompare(String(b.nome)));
+
+                    return sendJson(res, 200, {
+                        status: 'ok',
+                        revisione: plan.revisione,
+                        spesa_righe: savedRows,
+                    });
                 }
 
                 // All remaining RPCs require authentication
@@ -1235,6 +1438,52 @@ export function createMockSupabaseServer(initialConfig = {}) {
                     return sendJson(res, 200, { status: 'ok', row });
                 }
 
+                if (fnName === 'create_cambusa_external_share') {
+                    const scope = String(args.p_scope || '');
+                    if (!['solo_spesa', 'menu_e_spesa'].includes(scope)) {
+                        return sendJson(res, 400, { code: '22023', message: 'Ambito condivisione non valido.' });
+                    }
+                    const plan = db.cambusa_piani.find((p) => p.id === args.p_piano_id);
+                    if (!plan || !isActiveMember(caller) || String(plan.group_id) !== String(caller.group_id)) {
+                        return sendJson(res, 403, { code: '42501', message: 'Accesso negato alla cambusa richiesta.' });
+                    }
+                    const days = Math.min(120, Math.max(1, Number(args.p_expires_days || 30)));
+                    const rawToken = crypto.randomBytes(24).toString('hex');
+                    const hash = sha256Hex(rawToken);
+                    const cleanLabel = String(args.p_label || '').trim() || 'Collaboratore esterno';
+                    const expiresAt = new Date(Date.now() + days * 24 * 3600 * 1000).toISOString();
+                    const entry = {
+                        id: crypto.randomUUID(),
+                        piano_id: plan.id,
+                        group_id: String(plan.group_id),
+                        token_hash: hash,
+                        label: cleanLabel,
+                        scope,
+                        expires_at: expiresAt,
+                        revoked_at: null,
+                        last_used_at: null,
+                        created_by: caller.id,
+                        created_at: new Date().toISOString(),
+                    };
+                    db.cambusa_external_shares.push(entry);
+                    return sendJson(res, 200, {
+                        id: entry.id,
+                        token: rawToken,
+                        label: entry.label,
+                        scope: entry.scope,
+                        expires_at: entry.expires_at,
+                    });
+                }
+
+                if (fnName === 'revoke_cambusa_external_share') {
+                    const entry = (db.cambusa_external_shares || []).find((s) => s.id === args.p_share_id);
+                    if (!entry || !isActiveMember(caller) || String(entry.group_id) !== String(caller.group_id)) {
+                        return sendJson(res, 403, { code: '42501', message: 'Accesso negato alla revoca del link.' });
+                    }
+                    entry.revoked_at = entry.revoked_at || new Date().toISOString();
+                    return sendJson(res, 200, true);
+                }
+
                 return sendJson(res, 404, { code: 'PGRST202', message: `Unknown RPC ${fnName}` });
             }
 
@@ -1447,8 +1696,10 @@ export function createMockSupabaseServer(initialConfig = {}) {
                     return sendJson(res, 413, { error: 'Richiesta troppo grande' });
                 }
                 const body = JSON.parse(raw.toString('utf8') || '{}');
+                const mode = body.mode === 'cambusa_course' ? 'cambusa_course' : 'chat';
+                const maxPromptLen = mode === 'cambusa_course' ? 4500 : 1500;
                 const prompt = String(body.prompt || '').trim();
-                if (!prompt || prompt.length > 1500) {
+                if (!prompt || prompt.length > maxPromptLen) {
                     return sendJson(res, 400, { error: 'Prompt non valido o troppo lungo' });
                 }
                 const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
@@ -1481,8 +1732,30 @@ export function createMockSupabaseServer(initialConfig = {}) {
                 });
                 logEvent('akela', `Responded to user=${caller.id} used=${nextUsed}/${config.akelaDailyMax}`);
 
+                const mockReply =
+                    mode === 'cambusa_course'
+                        ? JSON.stringify({
+                              nome: 'Mele al cacao veloce da campo',
+                              descrizioneBreve: 'Dolce espresso in 5 minuti, facile per tutta la branca.',
+                              motivoConsiglio: 'Zero forno, ingredienti semplici da supermercato e amato dai ragazzi.',
+                              tempoPrepMin: 5,
+                              tempoCotturaMin: 0,
+                              cottura: 'nessuna',
+                              conservazione: 'ambiente',
+                              trasportabile: true,
+                              passaggi: [
+                                  'Taglia le mele a spicchi e disponile nei piatti.',
+                                  'Aggiungi scaglie di cioccolato fondente o biscotti sbriciolati.',
+                              ],
+                              ingredienti: [
+                                  { ingredientId: 'mele', quantitaPerResa: 1500, unita: 'g' },
+                                  { ingredientId: 'cioccolato_fondente', quantitaPerResa: 200, unita: 'g' },
+                              ],
+                          })
+                        : `🐺 Risposta sintetica Akela per la richiesta ricevuta.`;
+
                 return sendJson(res, 200, {
-                    reply: `🐺 Risposta sintetica Akela per la richiesta ricevuta.`,
+                    reply: mockReply,
                     remainingDaily: config.akelaDailyMax - nextUsed,
                     maxDaily: config.akelaDailyMax,
                 });
@@ -2310,6 +2583,21 @@ export function createMockSupabaseServer(initialConfig = {}) {
                     }
                 }
 
+                // 17. Cambusa External Shares (STRICTLY active group members ONLY - NEVER anon!)
+                if (table === 'cambusa_external_shares') {
+                    if (!isActiveMember(caller)) {
+                        return sendJson(res, 403, { code: '42501', message: 'Active membership required for cambusa_external_shares' });
+                    }
+                    if (req.method === 'GET') {
+                        let rows = (db.cambusa_external_shares || []).filter(
+                            (s) => String(s.group_id) === String(caller.group_id)
+                        );
+                        rows = applyOrdering(applyPostgrestFilters(rows, filters), order);
+                        return sendRestResult(req, res, rows);
+                    }
+                    return sendJson(res, 403, { code: '42501', message: 'Use RPC to manage cambusa_external_shares' });
+                }
+
                 return sendJson(res, 404, { error: `Unknown table ${table}` });
             }
 
@@ -2325,6 +2613,7 @@ export function createMockSupabaseServer(initialConfig = {}) {
         setConfig: (patch) => { config = { ...config, ...patch }; },
         reset: () => {
             db = createSyntheticDataset();
+            db.cambusa_external_shares = db.cambusa_external_shares || [];
             fakeMailerOutbox.length = 0;
             serverLogs.length = 0;
             akelaExternalCalls.length = 0;

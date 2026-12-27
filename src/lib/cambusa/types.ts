@@ -164,7 +164,10 @@ export type RecipeCategory =
     | 'secondo'
     | 'piatto_unico'
     | 'contorno'
+    | 'dolce'
     | 'extra';
+
+export type MealCourseRole = 'primo' | 'secondo' | 'contorno' | 'frutta' | 'dolce';
 
 export interface RecipeDefinition {
     id: string;
@@ -382,6 +385,7 @@ export interface PersistedShoppingRowState {
 
 export interface MealCourseAssignment {
     courseId: string;
+    courseRole?: MealCourseRole;
     recipeId: string;
     recipeVersion: number;
     recipeSnapshot?: RecipeDefinition; // pinned snapshot so catalog edits never break past plans
@@ -431,6 +435,7 @@ export interface CambusaPlanConfig {
     eccezioni: AttendanceException[];
     pasti: MealSlotConfig[];
     attivitaProgrammate?: PlannedFieldActivity[];
+    defaultMainCourses?: MealCourseRole[];
     cucina: KitchenConfig;
     tappe: RouteStageConfig[];
     finestreSpesa: ShoppingWindow[];

@@ -37,6 +37,17 @@ STILE E CONOSCENZA:
 - Quando utile per navigare l'app, puoi chiudere con uno di questi tag esatti: [REDIRECT: /], [REDIRECT: /mappa], [REDIRECT: /add], [REDIRECT: /verbali], [REDIRECT: /verbali/membri], [REDIRECT: /calendario], [REDIRECT: /inventario], [REDIRECT: /cambusa], [REDIRECT: /lista-attesa], [REDIRECT: /profile], [REDIRECT: /settings].
 - Per gli inviti alla Comunità Capi spiega che solo i Capi Gruppo attivi generano e ruotano codici invito a scadenza dalla sezione Membri CoCa (/verbali/membri?tab=sicurezza), oppure servono 2 approvazioni di capi attivi.`;
 
+const CAMBUSA_COURSE_SYSTEM_PROMPT = `Sei lo chef cambusiere scout dell'applicazione "Orme".
+Generi UNA sola ricetta semplice, veloce, economica e adatta a gruppi scout italiani (branca L/C, E/G, R/S o Co.Ca.) per la portata richiesta.
+
+REGOLE INDEROGABILI:
+1. Rispetta RIGOROSAMENTE attrezzature cucina, presenza/assenza di frigo/forno/acqua e tutte le esclusioni allergeni/dietetiche indicate.
+2. Usa ESCLUSIVAMENTE ingredientId presenti nella lista fornita nel prompt (non inventare ID inesistenti).
+3. Le dosi (quantitaPerResa) devono essere espresse esattamente nell'unità base dell'ingrediente per 10 porzioni.
+4. Non includere nomi di persone o dati sensibili.
+5. Rispondi SOLO con JSON valido senza testo extra e senza markdown, con questa esatta struttura:
+{"nome":"...","descrizioneBreve":"...","tempoPrepMin":10,"tempoCotturaMin":15,"passaggi":["...","..."],"ingredienti":[{"ingredientId":"...","quantitaPerResa":500}]}`;
+
 function buildCorsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("Origin") || "";
   const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : APP_ORIGIN;
@@ -132,10 +143,12 @@ serve(async (req) => {
     }
 
     const parsed = JSON.parse(rawBody || "{}");
+    const requestMode = parsed.mode === "cambusa_course" ? "cambusa_course" : "chat";
+    const maxAllowedPrompt = requestMode === "cambusa_course" ? 4500 : MAX_PROMPT_CHARS;
     const rawPrompt = typeof parsed.prompt === "string" ? parsed.prompt.trim() : "";
-    if (!rawPrompt || rawPrompt.length > MAX_PROMPT_CHARS) {
+    if (!rawPrompt || rawPrompt.length > maxAllowedPrompt) {
       return jsonResponse(
-        { error: "INVALID_PROMPT", reply: `Inserisci un messaggio valido (massimo ${MAX_PROMPT_CHARS} caratteri).` },
+        { error: "INVALID_PROMPT", reply: `Inserisci un messaggio valido (massimo ${maxAllowedPrompt} caratteri).` },
         400,
         corsHeaders
       );
@@ -181,6 +194,28 @@ serve(async (req) => {
     const safePrompt = redactPii(rawPrompt);
 
     if (AI_TRANSPORT === "mock") {
+      if (requestMode === "cambusa_course") {
+        return jsonResponse(
+          {
+            reply: JSON.stringify({
+              nome: "Pasta corta veloce al pomodoro e basilico (Consiglio AI)",
+              descrizioneBreve: "Ricetta mock di test veloce e adatta al campo.",
+              tempoPrepMin: 5,
+              tempoCotturaMin: 12,
+              passaggi: ["Porta a bollore l'acqua salata.", "Cuoci la pasta e condisci con passata di pomodoro e olio EVO."],
+              ingredienti: [
+                { ingredientId: "pasta_corta", quantitaPerResa: 800 },
+                { ingredientId: "passata_pomodoro", quantitaPerResa: 700 },
+                { ingredientId: "olio_evo", quantitaPerResa: 60 },
+              ],
+            }),
+            remainingDaily: Number(quota.remaining ?? 0),
+            maxDaily: MAX_DAILY_REQUESTS,
+          },
+          200,
+          corsHeaders
+        );
+      }
       return jsonResponse(
         {
           reply: "🐺 Risposta di test Akela (modalità mock isolata, nessuna chiamata esterna).",
@@ -201,11 +236,17 @@ serve(async (req) => {
     }
 
     // 6. Call Gemini API with key in header (NEVER in query string!)
-    const geminiContents = [...safeHistory, { role: "user", parts: [{ text: safePrompt }] }];
+    const geminiContents = requestMode === "cambusa_course"
+      ? [{ role: "user", parts: [{ text: safePrompt }] }]
+      : [...safeHistory, { role: "user", parts: [{ text: safePrompt }] }];
     const requestPayload = {
       contents: geminiContents,
-      systemInstruction: { parts: [{ text: AKELA_SYSTEM_PROMPT }] },
-      generationConfig: { temperature: 0.7, topP: 0.9, maxOutputTokens: 1200 },
+      systemInstruction: {
+        parts: [{ text: requestMode === "cambusa_course" ? CAMBUSA_COURSE_SYSTEM_PROMPT : AKELA_SYSTEM_PROMPT }],
+      },
+      generationConfig: requestMode === "cambusa_course"
+        ? { temperature: 0.65, topP: 0.9, maxOutputTokens: 900, responseMimeType: "application/json" }
+        : { temperature: 0.7, topP: 0.9, maxOutputTokens: 1200 },
     };
 
     const modelsToTry = (Deno.env.get("GEMINI_MODELS") || "gemini-2.5-flash,gemini-2.0-flash")
