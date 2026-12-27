@@ -1,4 +1,4 @@
-import { Flame, Droplets, Snowflake, CookingPot, UtensilsCrossed } from 'lucide-react';
+import { Check, Flame, Droplets, Snowflake, CookingPot, UtensilsCrossed } from 'lucide-react';
 import { KitchenProfile } from '@/lib/cambusa/types';
 import { cn } from '@/lib/utils';
 
@@ -15,9 +15,19 @@ interface KitchenSceneProps {
     readOnly?: boolean;
 }
 
+interface HotspotItem {
+    id: string;
+    label: string;
+    active: boolean;
+    leftPct: string;
+    topPct: string;
+    onClick?: () => void;
+}
+
 /**
- * Scena cucina interattiva adattiva per branco, reparto, route o bivacco senza cucina,
- * affiancata da controlli espliciti da almeno 44x44 px sempre azionabili via tastiera.
+ * Stanza cucina interattiva illustrata Orme:
+ * tocca direttamente gli elementi nella scena (Frigo/Ghiacciaia, Fuochi/Fornello, Acqua)
+ * oppure usa i pulsanti grandi da almeno 44x44 px subito sotto.
  */
 export function KitchenScene({
     profile,
@@ -32,151 +42,157 @@ export function KitchenScene({
     readOnly = false,
 }: KitchenSceneProps) {
     const isRouteBurner = profile === 'fornellino';
-    const isSquadriglia = profile === 'angoli_squadriglia';
+    const isCampo = profile === 'cucina_campo' || profile === 'angoli_squadriglia';
     const isNoKitchen = profile === 'senza_cottura';
     const canCook = !isNoKitchen && !divietoFuochi && fuochiCount > 0;
 
+    const sceneImg = isRouteBurner
+        ? '/images/cambusa/kitchen-route.jpg'
+        : isCampo
+        ? '/images/cambusa/kitchen-campo.jpg'
+        : isNoKitchen
+        ? '/images/cambusa/table-esigenze.jpg'
+        : '/images/cambusa/kitchen-casa.jpg';
+
+    const hotspots: HotspotItem[] = isRouteBurner
+        ? [
+              {
+                  id: 'stove',
+                  label: canCook ? `Fornellino (${fuochiCount})` : 'Fuochi spenti',
+                  active: canCook,
+                  leftPct: '50%',
+                  topPct: '54%',
+                  onClick: onToggleDivietoFuochi,
+              },
+              {
+                  id: 'water',
+                  label: hasAcquaPotabile ? 'Acqua OK' : 'No acqua',
+                  active: hasAcquaPotabile,
+                  leftPct: '78%',
+                  topPct: '52%',
+                  onClick: onToggleAcqua,
+              },
+          ]
+        : isCampo
+        ? [
+              {
+                  id: 'fridge',
+                  label: hasFrigo ? 'Ghiacciaia' : 'No frigo',
+                  active: hasFrigo,
+                  leftPct: '26%',
+                  topPct: '72%',
+                  onClick: onToggleFrigo,
+              },
+              {
+                  id: 'stove',
+                  label: canCook ? `${fuochiCount} fuochi` : 'No fuochi',
+                  active: canCook,
+                  leftPct: '48%',
+                  topPct: '49%',
+                  onClick: onToggleDivietoFuochi,
+              },
+              {
+                  id: 'water',
+                  label: hasAcquaPotabile ? 'Acqua OK' : 'No acqua',
+                  active: hasAcquaPotabile,
+                  leftPct: '69%',
+                  topPct: '43%',
+                  onClick: onToggleAcqua,
+              },
+          ]
+        : isNoKitchen
+        ? [
+              {
+                  id: 'fridge',
+                  label: hasFrigo ? 'Frigo' : 'No frigo',
+                  active: hasFrigo,
+                  leftPct: '32%',
+                  topPct: '55%',
+                  onClick: onToggleFrigo,
+              },
+              {
+                  id: 'water',
+                  label: hasAcquaPotabile ? 'Acqua OK' : 'No acqua',
+                  active: hasAcquaPotabile,
+                  leftPct: '68%',
+                  topPct: '55%',
+                  onClick: onToggleAcqua,
+              },
+          ]
+        : [
+              {
+                  id: 'fridge',
+                  label: hasFrigo ? 'Frigo OK' : 'No frigo',
+                  active: hasFrigo,
+                  leftPct: '22%',
+                  topPct: '52%',
+                  onClick: onToggleFrigo,
+              },
+              {
+                  id: 'stove',
+                  label: canCook ? `${fuochiCount} fuochi` : 'Spento',
+                  active: canCook,
+                  leftPct: '50%',
+                  topPct: '55%',
+                  onClick: onToggleDivietoFuochi,
+              },
+              {
+                  id: 'water',
+                  label: hasAcquaPotabile ? 'Acqua OK' : 'No acqua',
+                  active: hasAcquaPotabile,
+                  leftPct: '72%',
+                  topPct: '52%',
+                  onClick: onToggleAcqua,
+              },
+          ];
+
     return (
-        <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/40 p-4 space-y-3">
-            <div className="relative rounded-xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700/80 p-3 overflow-hidden">
-                <svg
-                    viewBox="0 0 360 150"
-                    className="w-full h-36 sm:h-40 select-none"
-                    aria-hidden="true"
-                >
-                    {/* Sfondo coerente con profilo */}
-                    {isSquadriglia || isRouteBurner ? (
-                        <path d="M12 130 L348 130" stroke="#94A3B8" strokeWidth="2" strokeDasharray="5 5" />
-                    ) : (
-                        <rect x="14" y="102" width="332" height="36" rx="8" fill="#E2E8F0" className="dark:opacity-20" />
-                    )}
+        <div className="rounded-3xl border border-gray-200 dark:border-gray-700 bg-[#FAF8F4] dark:bg-gray-900/50 p-3 sm:p-4 space-y-3">
+            {/* Scena stanza illustrata con hotspot interattivi */}
+            <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-[#FAF8F4] border border-amber-200/70 dark:border-gray-700 shadow-inner">
+                <img
+                    src={sceneImg}
+                    alt="Scena cucina attrezzata"
+                    className="w-full h-full object-cover select-none"
+                />
 
-                    {/* Tendalino campo / Angolo squadriglia */}
-                    {isSquadriglia && (
-                        <path d="M22 36 L145 14 L250 38" fill="none" stroke="#1B5E20" strokeWidth="3.5" strokeLinecap="round" />
-                    )}
+                {/* Overlay scuro leggero quando fuoco disattivato */}
+                {!canCook && !isNoKitchen && (
+                    <div className="absolute inset-0 bg-gray-900/15 pointer-events-none" />
+                )}
 
-                    {/* Frigo / Ghiacciaia */}
-                    <g
-                        onClick={readOnly ? undefined : onToggleFrigo}
-                        className={cn(!readOnly && onToggleFrigo ? 'cursor-pointer' : '')}
-                    >
-                        <rect
-                            x="24"
-                            y="46"
-                            width="56"
-                            height="76"
-                            rx="10"
-                            fill={hasFrigo ? '#E0F2FE' : '#F1F5F9'}
-                            stroke={hasFrigo ? '#0369A1' : '#94A3B8'}
-                            strokeWidth="2.5"
-                            strokeDasharray={hasFrigo ? undefined : '5 4'}
-                        />
-                        <line x1="24" y1="80" x2="80" y2="80" stroke={hasFrigo ? '#0369A1' : '#94A3B8'} strokeWidth="2" />
-                        <text x="52" y="68" textAnchor="middle" fontSize="11" fontWeight="800" fill={hasFrigo ? '#0369A1' : '#64748B'}>
-                            {hasFrigo ? 'FRIGO OK' : 'NO FRIGO'}
-                        </text>
-                        <text x="52" y="104" textAnchor="middle" fontSize="10" fontWeight="700" fill={hasFrigo ? '#075985' : '#64748B'}>
-                            {hasFrigo ? '4 °C' : 'Solo secchi'}
-                        </text>
-                    </g>
-
-                    {/* Zona fuochi / fornellino / tavolo pronto */}
-                    {isNoKitchen ? (
-                        <g>
-                            <rect x="118" y="68" width="124" height="44" rx="10" fill="#FEF3C7" stroke="#D97706" strokeWidth="2.4" />
-                            <text x="180" y="94" textAnchor="middle" fontSize="12" fontWeight="800" fill="#92400E">
-                                SOLO PRONTI / PANINI
-                            </text>
-                        </g>
-                    ) : (
-                        <g
-                            onClick={
-                                readOnly || !onAdjustFuochi
-                                    ? undefined
-                                    : () => onAdjustFuochi(fuochiCount >= 4 ? 1 : fuochiCount + 1)
-                            }
-                            className={cn(!readOnly && onAdjustFuochi ? 'cursor-pointer' : '')}
-                        >
-                            {/* Fornello o fornelli da route */}
-                            <rect
-                                x="122"
-                                y="88"
-                                width="116"
-                                height="30"
-                                rx="8"
-                                fill={isRouteBurner ? '#334155' : '#1E293B'}
-                                stroke={canCook ? '#0F172A' : '#EF4444'}
-                                strokeWidth="2"
-                            />
-                            {/* Pentola */}
-                            <rect x="148" y="48" width="64" height="36" rx="8" fill="#64748B" stroke="#334155" strokeWidth="2.2" />
-                            <rect x="142" y="55" width="8" height="10" rx="2" fill="#475569" />
-                            <rect x="210" y="55" width="8" height="10" rx="2" fill="#475569" />
-                            {/* Fiamme */}
-                            {canCook ? (
-                                <g>
-                                    {Array.from({ length: Math.min(4, fuochiCount) }).map((_, i) => {
-                                        const fx = 142 + i * 24;
-                                        return (
-                                            <path
-                                                key={i}
-                                                d={`M${fx} 88 Q${fx - 5} 78 ${fx} 72 Q${fx + 5} 78 ${fx} 88 Z`}
-                                                fill="#F97316"
-                                            />
-                                        );
-                                    })}
-                                    <path d="M168 42 Q164 31 169 22" stroke="#0369A1" strokeWidth="2.6" strokeLinecap="round" fill="none" className="cambusa-steam-1" />
-                                    <path d="M190 40 Q195 29 190 20" stroke="#0369A1" strokeWidth="2.6" strokeLinecap="round" fill="none" className="cambusa-steam-2" />
-                                </g>
-                            ) : (
-                                <text x="180" y="107" textAnchor="middle" fontSize="10" fontWeight="800" fill="#FCA5A5">
-                                    DIVIETO / SPENTO
-                                </text>
+                {!readOnly &&
+                    hotspots.map((spot) => (
+                        <button
+                            key={spot.id}
+                            type="button"
+                            onClick={spot.onClick}
+                            aria-pressed={spot.active}
+                            style={{ left: spot.leftPct, top: spot.topPct }}
+                            className={cn(
+                                'absolute -translate-x-1/2 -translate-y-1/2 min-h-[44px] px-2.5 py-1.5 rounded-full shadow-lg border-2 flex items-center gap-1.5 text-[11px] font-black transition-transform active:scale-95 cursor-pointer backdrop-blur-xs',
+                                spot.active
+                                    ? 'bg-scout-green/95 text-white border-white hover:scale-105'
+                                    : 'bg-white/95 text-gray-800 border-amber-500 border-dashed hover:scale-105'
                             )}
-                            <text x="180" y="70" textAnchor="middle" fontSize="11" fontWeight="800" fill="#F8FAFC">
-                                {isRouteBurner ? 'FORNELLINO' : `${fuochiCount} FUOCHI`}
-                            </text>
-                        </g>
-                    )}
-
-                    {/* Punto acqua / borraccia */}
-                    <g
-                        onClick={readOnly ? undefined : onToggleAcqua}
-                        className={cn(!readOnly && onToggleAcqua ? 'cursor-pointer' : '')}
-                    >
-                        <rect
-                            x="276"
-                            y="52"
-                            width="60"
-                            height="68"
-                            rx="10"
-                            fill={hasAcquaPotabile ? '#ECFDF5' : '#FEF2F2'}
-                            stroke={hasAcquaPotabile ? '#15803D' : '#DC2626'}
-                            strokeWidth="2.4"
-                        />
-                        <path
-                            d="M306 66 C306 66 294 82 294 90 A12 12 0 0 0 318 90 C318 82 306 66 306 66 Z"
-                            fill={hasAcquaPotabile ? '#0284C7' : '#DC2626'}
-                            opacity={hasAcquaPotabile ? '0.85' : '0.45'}
-                        />
-                        <text
-                            x="306"
-                            y="112"
-                            textAnchor="middle"
-                            fontSize="9.5"
-                            fontWeight="800"
-                            fill={hasAcquaPotabile ? '#166534' : '#991B1B'}
                         >
-                            {hasAcquaPotabile ? 'ACQUA OK' : 'NO ACQUA'}
-                        </text>
-                    </g>
-                </svg>
+                            {spot.active && (
+                                <span className="w-5 h-5 rounded-full bg-white text-scout-green flex items-center justify-center shrink-0">
+                                    <Check size={12} strokeWidth={3} />
+                                </span>
+                            )}
+                            <span className="whitespace-nowrap">{spot.label}</span>
+                        </button>
+                    ))}
             </div>
 
-            {/* Alternativa accessibile con bottoni grandi (>=44x44px) sincronizzati */}
+            <p className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 text-center">
+                Tocca direttamente gli elementi nella scena oppure usa i pulsanti qui sotto per confermare ciò che hai al campo.
+            </p>
+
+            {/* Controlli sincronizzati >=44px */}
             {!readOnly && (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap justify-center gap-2">
                     <button
                         type="button"
                         onClick={onToggleFrigo}
@@ -184,12 +200,12 @@ export function KitchenScene({
                         className={cn(
                             'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border inline-flex items-center gap-2 transition-colors cursor-pointer',
                             hasFrigo
-                                ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-700 text-sky-900 dark:text-sky-200'
-                                : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200'
+                                ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                                : 'bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-100'
                         )}
                     >
                         <Snowflake size={15} aria-hidden="true" />
-                        <span>{hasFrigo ? 'Frigo disponibile' : 'Frigo assente o da confermare'}</span>
+                        <span>{hasFrigo ? 'Frigo disponibile' : 'Senza frigo'}</span>
                     </button>
 
                     <button
@@ -199,12 +215,12 @@ export function KitchenScene({
                         className={cn(
                             'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border inline-flex items-center gap-2 transition-colors cursor-pointer',
                             hasAcquaPotabile
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+                                ? 'bg-scout-green text-white border-scout-green shadow-xs'
                                 : 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-700 text-red-900 dark:text-red-200'
                         )}
                     >
                         <Droplets size={15} aria-hidden="true" />
-                        <span>{hasAcquaPotabile ? 'Acqua potabile sicura' : 'Senza acqua potabile'}</span>
+                        <span>{hasAcquaPotabile ? 'Acqua potabile' : 'Senza acqua potabile'}</span>
                     </button>
 
                     {!isNoKitchen && onToggleDivietoFuochi && (
@@ -215,8 +231,8 @@ export function KitchenScene({
                             className={cn(
                                 'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border inline-flex items-center gap-2 transition-colors cursor-pointer',
                                 divietoFuochi
-                                    ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-700 text-red-900 dark:text-red-200'
-                                    : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200'
+                                    ? 'bg-red-600 text-white border-red-600 shadow-xs'
+                                    : 'bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-100'
                             )}
                         >
                             {divietoFuochi ? (
@@ -229,7 +245,7 @@ export function KitchenScene({
                     )}
 
                     {!isNoKitchen && onAdjustFuochi && (
-                        <div className="inline-flex items-center gap-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2 min-h-[44px]">
+                        <div className="inline-flex items-center gap-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-xl px-2 min-h-[44px]">
                             <CookingPot size={15} className="text-scout-green mx-1" aria-hidden="true" />
                             <button
                                 type="button"

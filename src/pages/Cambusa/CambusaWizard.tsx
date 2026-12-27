@@ -13,7 +13,6 @@ import {
     AlertTriangle,
     ShieldCheck,
     PackageCheck,
-    ShoppingBag,
     Users,
     Utensils,
     Sparkles,
@@ -61,10 +60,21 @@ import {
     MealSource,
     MealType,
     PantryEntry,
+    StoreDef,
     UnitType,
 } from '@/lib/cambusa/types';
 import { GavettaScene } from './components/GavettaScene';
 import { KitchenScene } from './components/KitchenScene';
+import { AttendanceCircleStage } from './components/AttendanceCircleStage';
+import { MealPlatesSelector } from './components/MealPlatesSelector';
+import { BudgetBagSlider } from './components/BudgetBagSlider';
+import {
+    CookingStyleFocus,
+    CookingStylePicker,
+    ShoppingSackCalendar,
+    StoreTilePicker,
+} from './components/StoreAndSackPickers';
+import { MenuPreparingOverlay } from './components/MenuPreparingOverlay';
 import { cn } from '@/lib/utils';
 
 const ATTIVITA_OPTIONS: Array<{ id: AttivitaTipo; label: string; branche: BrancaType[] }> = [
@@ -176,11 +186,15 @@ export function CambusaWizard() {
     const { id: editingId } = useParams<{ id?: string }>();
     const [searchParams] = useSearchParams();
     const eventoIdParam = searchParams.get('eventoId');
+    const brancaParam = searchParams.get('branca') as BrancaType | null;
+    const attivitaParam = searchParams.get('attivita') as AttivitaTipo | null;
 
     const [plan, setPlan] = useState<CambusaPlan | null>(null);
     const [step, setStep] = useState(1);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [preparingMenu, setPreparingMenu] = useState(false);
+    const [cookingFocus, setCookingFocus] = useState<CookingStyleFocus>('pratico');
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
     const [locations, setLocations] = useState<Location[]>([]);
@@ -270,6 +284,8 @@ export function CambusaWizard() {
                 let initial = createDefaultCambusaPlan({
                     groupId: String(user.groupId),
                     userId: user.id,
+                    branca: brancaParam || undefined,
+                    attivitaTipo: attivitaParam || undefined,
                     evento: linkedEvent,
                 });
 
@@ -300,7 +316,7 @@ export function CambusaWizard() {
         return () => {
             cancelled = true;
         };
-    }, [editingId, eventoIdParam, navigate]);
+    }, [editingId, eventoIdParam, brancaParam, attivitaParam, navigate]);
 
     const dates = useMemo(
         () => (plan ? enumerateLocalDatesInclusive(plan.dataInizio, plan.dataFine) : []),
@@ -389,8 +405,15 @@ export function CambusaWizard() {
             return;
         }
         setSaving(true);
+        if (mode === 'generate_menu') setPreparingMenu(true);
         setErrorMsg(null);
         try {
+            const minOverlayPromise =
+                mode === 'generate_menu' &&
+                !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+                    ? new Promise<void>((resolve) => window.setTimeout(resolve, 1100))
+                    : Promise.resolve();
+
             const [customRecipes, priceMemory] = await Promise.all([
                 listGroupCustomRecipes(),
                 listGroupPriceMemory(),
@@ -409,7 +432,7 @@ export function CambusaWizard() {
             if (mode === 'generate_menu') {
                 const assignments = generateMenuAssignments(nextPlan, customRecipes, {
                     respectLocks: true,
-                    preferLowerCost: Boolean(nextPlan.configurazione.budgetCentesimi),
+                    preferLowerCost: Boolean(nextPlan.configurazione.budgetCentesimi) || cookingFocus === 'risparmio',
                 });
                 nextPlan = {
                     ...nextPlan,
@@ -421,7 +444,10 @@ export function CambusaWizard() {
             }
 
             const summary = calculateShoppingSummary(nextPlan, customRecipes, priceMemory);
-            const saved = await saveCambusaPlan(nextPlan, summary);
+            const [saved] = await Promise.all([
+                saveCambusaPlan(nextPlan, summary),
+                minOverlayPromise,
+            ]);
             if (!saved.ok) {
                 setErrorMsg(saved.error || 'Errore durante il salvataggio.');
                 return;
@@ -439,6 +465,7 @@ export function CambusaWizard() {
             }
         } finally {
             setSaving(false);
+            setPreparingMenu(false);
         }
     };
 
@@ -503,6 +530,70 @@ export function CambusaWizard() {
     const filteredLocations = locations
         .filter((l) => !locQuery.trim() || `${l.name} ${l.commune} ${l.province}`.toLowerCase().includes(locQuery.trim().toLowerCase()))
         .slice(0, 8);
+
+    const attendanceGroups =
+        plan.branca === 'L/C'
+            ? [
+                  { key: 'lc_l', label: 'Lupetti', short: 'L/C', count: plan.configurazione.presenze.lc.lupetti, bg: '#FDD835', fg: '#1F2937' },
+                  { key: 'lc_vl', label: 'Vecchi Lupi', short: 'VL', count: plan.configurazione.presenze.lc.vecchiLupi, bg: '#2E7D32', fg: '#FFFFFF' },
+                  { key: 'lc_rs', label: 'R/S servizio', short: 'RS', count: plan.configurazione.presenze.lc.rsServizio, bg: '#C62828', fg: '#FFFFFF' },
+                  { key: 'lc_c', label: 'Cambusieri', short: 'CB', count: plan.configurazione.presenze.lc.cambusieri, bg: '#0369A1', fg: '#FFFFFF' },
+                  { key: 'lc_o', label: 'Ospiti', short: 'OS', count: plan.configurazione.presenze.lc.ospiti, bg: '#7B1FA2', fg: '#FFFFFF' },
+              ]
+            : plan.branca === 'E/G'
+            ? [
+                  ...plan.configurazione.presenze.eg.squadriglie.map((sq, idx) => ({
+                      key: sq.id,
+                      label: sq.nome,
+                      short: `SQ${idx + 1}`,
+                      count: sq.ragazzi,
+                      bg: '#2E7D32',
+                      fg: '#FFFFFF',
+                  })),
+                  { key: 'eg_st', label: 'Staff', short: 'ST', count: plan.configurazione.presenze.eg.staff, bg: '#0369A1', fg: '#FFFFFF' },
+                  { key: 'eg_c', label: 'Cambusieri', short: 'CB', count: plan.configurazione.presenze.eg.cambusieri, bg: '#F59E0B', fg: '#1F2937' },
+                  { key: 'eg_o', label: 'Ospiti', short: 'OS', count: plan.configurazione.presenze.eg.ospiti, bg: '#7B1FA2', fg: '#FFFFFF' },
+              ]
+            : plan.branca === 'R/S'
+            ? [
+                  { key: 'rs_r', label: 'Rover e Scolte', short: 'R/S', count: plan.configurazione.presenze.rs.rs, bg: '#C62828', fg: '#FFFFFF' },
+                  { key: 'rs_c', label: 'Capi', short: 'CA', count: plan.configurazione.presenze.rs.capi, bg: '#0369A1', fg: '#FFFFFF' },
+                  { key: 'rs_o', label: 'Ospiti', short: 'OS', count: plan.configurazione.presenze.rs.ospiti, bg: '#7B1FA2', fg: '#FFFFFF' },
+              ]
+            : [
+                  { key: 'gr_p', label: 'Partecipanti', short: 'PT', count: plan.configurazione.presenze.generic.partecipanti, bg: '#0369A1', fg: '#FFFFFF' },
+                  { key: 'gr_c', label: 'Capi / Staff', short: 'CA', count: plan.configurazione.presenze.generic.capi, bg: '#2E7D32', fg: '#FFFFFF' },
+                  { key: 'gr_o', label: 'Ospiti', short: 'OS', count: plan.configurazione.presenze.generic.ospiti, bg: '#7B1FA2', fg: '#FFFFFF' },
+              ];
+
+    const togglePresetStore = (preset: { id: string; nome: string; tipologia: StoreDef['tipologia'] }) => {
+        updateConfig((c) => {
+            const exists = c.negozi.some((n) => n.id === preset.id);
+            let nextNegozi: StoreDef[];
+            if (exists) {
+                if (c.negozi.length <= 1) return c;
+                nextNegozi = c.negozi.filter((n) => n.id !== preset.id);
+            } else {
+                const withoutPlaceholder =
+                    preset.id !== 'store_decido_dopo'
+                        ? c.negozi.filter((n) => n.id !== 'store_decido_dopo')
+                        : [];
+                nextNegozi = [
+                    ...withoutPlaceholder,
+                    { id: preset.id, nome: preset.nome, tipologia: preset.tipologia },
+                ];
+            }
+            const primaryStoreId = nextNegozi[0]?.id || 'store_decido_dopo';
+            return {
+                ...c,
+                negozi: nextNegozi,
+                finestreSpesa: c.finestreSpesa.map((w) => ({
+                    ...w,
+                    negozioIds: [primaryStoreId],
+                })),
+            };
+        });
+    };
 
     return (
         <div className="max-w-6xl mx-auto pb-24 md:pb-8 space-y-5">
@@ -657,6 +748,19 @@ export function CambusaWizard() {
                                 </div>
                             </div>
 
+                            <CookingStylePicker
+                                selectedFocus={cookingFocus}
+                                onSelectFocus={(focus) => {
+                                    setCookingFocus(focus);
+                                    if (focus === 'una_pentola') {
+                                        updateConfig((c) => ({
+                                            ...c,
+                                            cucina: { ...c.cucina, tempoMaxMin: c.cucina.tempoMaxMin ?? 35 },
+                                        }));
+                                    }
+                                }}
+                            />
+
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <label className="block space-y-1 sm:col-span-2">
                                     <span className="text-xs font-bold text-gray-700 dark:text-gray-200">Titolo della cambusa</span>
@@ -791,10 +895,17 @@ export function CambusaWizard() {
                             <div>
                                 <h2 className="text-xl font-black text-gray-900 dark:text-white">Quanti siamo a tavola?</h2>
                                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-1">
-                                    Tocca il numero o usa i pulsanti + / −. Totale di riferimento attuale:{' '}
+                                    Tocca i pulsanti + / − per vedere riempirsi il gruppo. Totale attuale:{' '}
                                     <strong>{overview.personeRiferimento} persone</strong>.
                                 </p>
                             </div>
+
+                            <AttendanceCircleStage
+                                branca={plan.branca}
+                                totalPeople={overview.personeRiferimento}
+                                portionsEstimate={overview.porzioniComplessive}
+                                groups={attendanceGroups}
+                            />
 
                             {plan.branca === 'L/C' && (
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1267,124 +1378,51 @@ export function CambusaWizard() {
                             <div>
                                 <h2 className="text-xl font-black text-gray-900 dark:text-white">A quali pasti pensiamo noi?</h2>
                                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-1">
-                                    Distingui cosa cuciniamo, cosa prepariamo al sacco, cosa arriva da casa o dalla struttura.
+                                    Tocca i piatti illustrati per accenderli in cambusa, o distingui sacco, casa e struttura ospitante.
                                 </p>
                             </div>
 
-                            {/* Scorciatoie rapide */}
-                            <div className="flex flex-wrap gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        updateConfig((c) => ({
-                                            ...c,
-                                            pasti: c.pasti.map((s) => ({
-                                                ...s,
-                                                source: s.meal === 'pranzo' || s.meal === 'cena' || s.meal === 'colazione' ? 'cucina_noi' : 'nessun_pasto',
-                                            })),
-                                        }))
-                                    }
-                                    className="min-h-[44px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 text-xs font-bold cursor-pointer"
-                                >
-                                    Colazioni, pranzi e cene in cambusa
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        updateConfig((c) => ({
-                                            ...c,
-                                            pasti: c.pasti.map((s) => ({ ...s, source: 'cucina_noi' })),
-                                        }))
-                                    }
-                                    className="min-h-[44px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 text-xs font-bold cursor-pointer"
-                                >
-                                    Tutti e 5 i momenti ogni giorno
-                                </button>
-                            </div>
-
-                            {/* Selettore giorno */}
-                            {dates.length > 1 && (
-                                <div className="flex gap-1.5 overflow-x-auto pb-1">
-                                    {dates.map((d, idx) => (
-                                        <button
-                                            key={d}
-                                            type="button"
-                                            onClick={() => setActiveDayIdx(idx)}
-                                            className={cn(
-                                                'min-h-[44px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap border cursor-pointer shrink-0',
-                                                idx === activeDayIdx
-                                                    ? 'bg-scout-green text-white border-scout-green'
-                                                    : 'bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700'
-                                            )}
-                                        >
-                                            Giorno {idx + 1} · {formatCompactDateIt(d)}
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-
-                            <div className="space-y-3">
-                                {currentDaySlots.map((slot) => (
-                                    <div
-                                        key={slot.id}
-                                        className="rounded-2xl border border-gray-200 dark:border-gray-700 p-4 space-y-2.5 bg-gray-50/60 dark:bg-gray-900/40"
-                                    >
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <span className="text-sm font-extrabold text-gray-900 dark:text-white">
-                                                {MEAL_LABELS[slot.meal]} · {formatCompactDateIt(slot.date)}
-                                            </span>
-                                            {(slot.source === 'cucina_noi' || slot.source === 'sacco_nostro') && (
-                                                <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 dark:text-gray-300">
-                                                    <span>Di cui esterni non in cambusa:</span>
-                                                    <input
-                                                        type="number"
-                                                        min={0}
-                                                        max={overview.personeRiferimento}
-                                                        value={slot.partialExternalCount ?? 0}
-                                                        onChange={(e) => {
-                                                            const ext = Math.max(0, Number(e.target.value) || 0);
-                                                            updateConfig((c) => ({
-                                                                ...c,
-                                                                pasti: c.pasti.map((s) =>
-                                                                    s.id === slot.id ? { ...s, partialExternalCount: ext || null } : s
-                                                                ),
-                                                            }));
-                                                        }}
-                                                        className="w-16 min-h-[38px] text-center rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs font-bold"
-                                                    />
-                                                </label>
-                                            )}
-                                        </div>
-
-                                        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-                                            {MEAL_SOURCES.map((ms) => (
-                                                <button
-                                                    key={ms.id}
-                                                    type="button"
-                                                    onClick={() =>
-                                                        updateConfig((c) => ({
-                                                            ...c,
-                                                            pasti: c.pasti.map((s) =>
-                                                                s.id === slot.id ? { ...s, source: ms.id } : s
-                                                            ),
-                                                        }))
-                                                    }
-                                                    aria-pressed={slot.source === ms.id}
-                                                    title={ms.desc}
-                                                    className={cn(
-                                                        'min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-bold border text-left transition-colors cursor-pointer',
-                                                        slot.source === ms.id
-                                                            ? 'bg-scout-green text-white border-scout-green'
-                                                            : 'bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700'
-                                                    )}
-                                                >
-                                                    {ms.label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
+                            <MealPlatesSelector
+                                dates={dates}
+                                activeDayIdx={activeDayIdx}
+                                onSelectDay={setActiveDayIdx}
+                                slots={currentDaySlots}
+                                personeRiferimento={overview.personeRiferimento}
+                                mealLabels={MEAL_LABELS}
+                                mealSources={MEAL_SOURCES}
+                                onQuickPresetMain={() =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        pasti: c.pasti.map((s) => ({
+                                            ...s,
+                                            source:
+                                                s.meal === 'pranzo' || s.meal === 'cena' || s.meal === 'colazione'
+                                                    ? 'cucina_noi'
+                                                    : 'nessun_pasto',
+                                        })),
+                                    }))
+                                }
+                                onQuickPresetAll={() =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        pasti: c.pasti.map((s) => ({ ...s, source: 'cucina_noi' })),
+                                    }))
+                                }
+                                onChangeSource={(slotId, source) =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        pasti: c.pasti.map((s) => (s.id === slotId ? { ...s, source } : s)),
+                                    }))
+                                }
+                                onChangePartialExternal={(slotId, externalCount) =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        pasti: c.pasti.map((s) =>
+                                            s.id === slotId ? { ...s, partialExternalCount: externalCount } : s
+                                        ),
+                                    }))
+                                }
+                            />
                         </div>
                     )}
 
@@ -1649,6 +1687,14 @@ export function CambusaWizard() {
                                 </p>
                             </div>
 
+                            <div className="rounded-3xl overflow-hidden border border-emerald-200/80 dark:border-emerald-900/50 bg-[#FAF8F4] shadow-2xs">
+                                <img
+                                    src="/images/cambusa/table-esigenze.jpg"
+                                    alt="Tavolata scout con piatti separati e ingredienti genuini"
+                                    className="w-full h-36 sm:h-44 object-cover"
+                                />
+                            </div>
+
                             {/* Conferma staff */}
                             <div className="rounded-2xl border border-gray-200 dark:border-gray-700 p-4 flex flex-wrap items-center justify-between gap-3 bg-gray-50 dark:bg-gray-900/40">
                                 <div className="space-y-0.5">
@@ -1700,7 +1746,7 @@ export function CambusaWizard() {
                                 <p className="text-xs font-bold text-gray-700 dark:text-gray-200">
                                     Allergeni obbligatori (escludono anche tracce / avvertono per verifica etichetta):
                                 </p>
-                                <div className="flex flex-wrap gap-2">
+                                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                                     {ALLERGEN_LIST.map((alg) => (
                                         <button
                                             key={alg}
@@ -1715,7 +1761,7 @@ export function CambusaWizard() {
                                                     requiresSeparatePrep: alg !== 'lattosio',
                                                 })
                                             }
-                                            className="min-h-[44px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:border-red-400 text-xs font-bold text-gray-800 dark:text-gray-200 cursor-pointer"
+                                            className="min-h-[44px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:border-red-400 text-xs font-bold text-gray-800 dark:text-gray-200 cursor-pointer text-left"
                                         >
                                             + {formatAllergenLabel(alg)}
                                         </button>
@@ -1959,86 +2005,46 @@ export function CambusaWizard() {
                                 </div>
                             )}
 
-                            {/* Finestre spesa */}
-                            <div className="space-y-2.5">
-                                <div className="flex items-center justify-between">
-                                    <h3 className="text-sm font-extrabold text-gray-900 dark:text-white flex items-center gap-1.5">
-                                        <ShoppingBag size={16} className="text-scout-green" aria-hidden="true" />
-                                        <span>Momenti di spesa</span>
-                                    </h3>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            updateConfig((c) => ({
-                                                ...c,
-                                                finestreSpesa: [
-                                                    ...c.finestreSpesa,
-                                                    {
-                                                        id: `win_${Date.now()}`,
-                                                        label: `Rifornimento ${c.finestreSpesa.length + 1}`,
-                                                        date: plan.dataFine,
-                                                        beforeDate: plan.dataFine,
-                                                        beforeMeal: 'pranzo',
-                                                        isPartenza: false,
-                                                        negozioIds: [c.negozi[0]?.id || 'store_decido_dopo'],
-                                                    },
-                                                ],
-                                            }))
-                                        }
-                                        className="min-h-[44px] px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                        <Plus size={14} /> Aggiungi rifornimento
-                                    </button>
-                                </div>
+                            {/* Negozi e Finestre spesa */}
+                            <StoreTilePicker
+                                selectedStores={plan.configurazione.negozi}
+                                onToggleStore={togglePresetStore}
+                            />
 
-                                {plan.configurazione.finestreSpesa.map((w, idx) => (
-                                    <div key={w.id} className="rounded-2xl border border-gray-200 dark:border-gray-700 p-3 flex flex-wrap items-center gap-2.5 bg-gray-50/60 dark:bg-gray-900/40">
-                                        <input
-                                            type="text"
-                                            value={w.label}
-                                            onChange={(e) =>
-                                                updateConfig((c) => ({
-                                                    ...c,
-                                                    finestreSpesa: c.finestreSpesa.map((x, i) =>
-                                                        i === idx ? { ...x, label: e.target.value } : x
-                                                    ),
-                                                }))
-                                            }
-                                            aria-label={`Nome finestra spesa ${idx + 1}`}
-                                            className="flex-1 min-w-[160px] min-h-[44px] px-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs font-bold"
-                                        />
-                                        <input
-                                            type="date"
-                                            value={w.beforeDate || w.date}
-                                            onChange={(e) =>
-                                                updateConfig((c) => ({
-                                                    ...c,
-                                                    finestreSpesa: c.finestreSpesa.map((x, i) =>
-                                                        i === idx ? { ...x, date: e.target.value, beforeDate: e.target.value } : x
-                                                    ),
-                                                }))
-                                            }
-                                            aria-label={`Data spesa ${idx + 1}`}
-                                            className="min-h-[44px] px-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs"
-                                        />
-                                        {plan.configurazione.finestreSpesa.length > 1 && (
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    updateConfig((c) => ({
-                                                        ...c,
-                                                        finestreSpesa: c.finestreSpesa.filter((x) => x.id !== w.id),
-                                                    }))
-                                                }
-                                                aria-label="Rimuovi finestra"
-                                                className="min-w-[44px] min-h-[44px] rounded-xl text-red-600 flex items-center justify-center cursor-pointer"
-                                            >
-                                                <Trash2 size={15} />
-                                            </button>
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
+                            <ShoppingSackCalendar
+                                finestre={plan.configurazione.finestreSpesa}
+                                onAddWindow={() =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        finestreSpesa: [
+                                            ...c.finestreSpesa,
+                                            {
+                                                id: `win_${Date.now()}`,
+                                                label: `Rifornimento ${c.finestreSpesa.length + 1}`,
+                                                date: plan.dataFine,
+                                                beforeDate: plan.dataFine,
+                                                beforeMeal: 'pranzo',
+                                                isPartenza: false,
+                                                negozioIds: [c.negozi[0]?.id || 'store_decido_dopo'],
+                                            },
+                                        ],
+                                    }))
+                                }
+                                onUpdateWindow={(idx, patch) =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        finestreSpesa: c.finestreSpesa.map((x, i) =>
+                                            i === idx ? { ...x, ...patch } : x
+                                        ),
+                                    }))
+                                }
+                                onRemoveWindow={(id) =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        finestreSpesa: c.finestreSpesa.filter((x) => x.id !== id),
+                                    }))
+                                }
+                            />
 
                             {/* Dispensa / Avanzi già in sede */}
                             <div className="space-y-2.5 border-t border-gray-100 dark:border-gray-700 pt-4">
@@ -2126,43 +2132,28 @@ export function CambusaWizard() {
                                 ))}
                             </div>
 
-                            {/* Budget */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-gray-100 dark:border-gray-700 pt-4">
-                                <label className="block space-y-1">
-                                    <span className="text-xs font-bold text-gray-700 dark:text-gray-200">Budget previsto (€, opzionale)</span>
-                                    <input
-                                        type="text"
-                                        inputMode="decimal"
-                                        value={budgetInput}
-                                        onChange={(e) => {
-                                            setBudgetInput(e.target.value);
-                                            const parsed = Number(e.target.value.replace(',', '.'));
-                                            updateConfig((c) => ({
-                                                ...c,
-                                                budgetCentesimi: !e.target.value.trim() || !Number.isFinite(parsed) ? null : Math.round(parsed * 100),
-                                            }));
-                                        }}
-                                        placeholder="Es. 180,00"
-                                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm"
-                                    />
-                                </label>
-                                <label className="block space-y-1">
-                                    <span className="text-xs font-bold text-gray-700 dark:text-gray-200">Come vuoi leggere il budget</span>
-                                    <select
-                                        value={plan.configurazione.budgetModalita}
-                                        onChange={(e) =>
-                                            updateConfig((c) => ({
-                                                ...c,
-                                                budgetModalita: e.target.value as 'totale' | 'per_persona',
-                                            }))
-                                        }
-                                        className="w-full min-h-[44px] px-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm"
-                                    >
-                                        <option value="totale">Totale uscita / campo</option>
-                                        <option value="per_persona">Quota per ogni persona</option>
-                                    </select>
-                                </label>
-                            </div>
+                            {/* Budget vivo con mascotte */}
+                            <BudgetBagSlider
+                                budgetCentesimi={plan.configurazione.budgetCentesimi}
+                                budgetModalita={plan.configurazione.budgetModalita}
+                                budgetInput={budgetInput}
+                                personeRiferimento={overview.personeRiferimento}
+                                giorniCount={dates.length}
+                                pastiGestitiCount={overview.momentiGestiti}
+                                onBudgetInputChange={(nextInput, parsedCents) => {
+                                    setBudgetInput(nextInput);
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        budgetCentesimi: parsedCents,
+                                    }));
+                                }}
+                                onBudgetModalitaChange={(mode) =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        budgetModalita: mode,
+                                    }))
+                                }
+                            />
 
                             {/* Collaboratori Co.Ca. */}
                             {groupUsers.length > 0 && (
@@ -2270,7 +2261,7 @@ export function CambusaWizard() {
                 {/* Riepilogo vivo desktop a destra */}
                 <aside className="hidden lg:block lg:col-span-4 sticky top-24 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-5 space-y-4 shadow-xs">
                     <div className="flex items-center justify-center">
-                        <GavettaScene branca={plan.branca} mood={step === 6 ? 'packed' : 'open'} />
+                        <GavettaScene branca={plan.branca} mood={step === 6 ? 'packed' : 'open'} fillRatio={step / 6} />
                     </div>
                     <dl className="space-y-2.5 text-xs">
                         <div className="flex justify-between gap-2 py-1.5 border-b border-gray-100 dark:border-gray-700/80">
@@ -2345,6 +2336,8 @@ export function CambusaWizard() {
                     )}
                 </div>
             </div>
+
+            <MenuPreparingOverlay open={preparingMenu} />
         </div>
     );
 }

@@ -27,7 +27,6 @@ import {
 } from '@/lib/cambusa/service';
 import { duplicateCambusaPlan } from '@/lib/cambusa/planDefaults';
 import { calculateShoppingSummary } from '@/lib/cambusa/shopping';
-import { GavettaScene } from './components/GavettaScene';
 import { cn } from '@/lib/utils';
 
 const STATUS_BADGES: Record<CambusaPlanListEntry['stato'], { label: string; cls: string }> = {
@@ -182,28 +181,30 @@ export function CambusaLanding() {
             )}
 
             {/* Hero Cambusa */}
-            <section className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-5 sm:p-7 shadow-xs overflow-hidden">
+            <section className="bg-[#FAF8F4] dark:bg-gray-800 border border-emerald-200/80 dark:border-gray-700 rounded-3xl p-5 sm:p-7 shadow-xs overflow-hidden space-y-5">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0">
-                        <GavettaScene
-                            branca={priorityPlan?.branca || 'L/C'}
-                            mood={priorityPlan?.stato === 'in_campo' ? 'cooking' : 'open'}
-                            className="mx-auto sm:mx-0 shrink-0"
-                        />
+                        <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-3xl bg-white border border-amber-200/80 shadow-sm p-2 mx-auto sm:mx-0 shrink-0 flex items-center justify-center">
+                            <img
+                                src="/images/cambusa/mascot-sacca.jpg"
+                                alt="Mascotte sacca della cambusa Orme"
+                                className="w-full h-full object-contain rounded-2xl cambusa-bag-bob"
+                            />
+                        </div>
                         <div className="space-y-2 text-center sm:text-left min-w-0">
-                            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-scout-green/10 text-scout-green-dark dark:bg-emerald-950/50 dark:text-emerald-300 text-xs font-bold">
+                            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-scout-green/12 text-scout-green-dark dark:bg-emerald-950/60 dark:text-emerald-300 text-xs font-extrabold">
                                 <CookingPot size={15} aria-hidden="true" />
-                                <span>Cambusa</span>
+                                <span>Cambusa Orme</span>
                             </div>
                             <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
                                 {priorityPlan
                                     ? priorityPlan.callerPermesso === 'solo_spesa'
                                         ? 'Lista della spesa pronta'
-                                        : 'Le tue cambuse pronte per l’uscita'
-                                    : 'Cosa prepariamo per la prossima uscita?'}
+                                        : 'La tua cambusa è pronta a partire'
+                                    : 'Cosa mettiamo in cambusa oggi?'}
                             </h1>
                             <p className="text-sm text-gray-600 dark:text-gray-300 max-w-xl">
-                                Menu, porzioni, esigenze alimentari e lista della spesa divisa per reparti per uscite, campi e route.
+                                Piatti da campo, porzioni automatiche, esigenze riservate e lista della spesa per reparti.
                             </p>
                         </div>
                     </div>
@@ -239,7 +240,7 @@ export function CambusaLanding() {
                             className={cn(
                                 'min-h-[48px] px-5 py-3 rounded-2xl font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer',
                                 priorityPlan
-                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+                                    ? 'bg-white dark:bg-gray-900 text-scout-green-dark dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
                                     : 'bg-scout-green hover:bg-scout-green-dark text-white shadow-sm'
                             )}
                         >
@@ -248,6 +249,40 @@ export function CambusaLanding() {
                         </button>
                     </div>
                 </div>
+
+                {/* Avvio rapido per branca / stile di uscita */}
+                {online && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-emerald-200/60 dark:border-gray-700">
+                        {[
+                            { label: 'Caccia L/C', sub: 'Branco in casa', branca: 'L/C', attivita: 'caccia', pill: 'bg-[#FDD835] text-gray-900' },
+                            { label: 'Campo E/G', sub: 'Angoli & squadriglie', branca: 'E/G', attivita: 'campo_eg', pill: 'bg-[#2E7D32] text-white' },
+                            { label: 'Route R/S', sub: 'Zaino & fornellino', branca: 'R/S', attivita: 'route', pill: 'bg-[#C62828] text-white' },
+                            { label: 'Uscita Gruppo', sub: 'Tavolata comune', branca: 'Gruppo', attivita: 'pasto_comune', pill: 'bg-[#0369A1] text-white' },
+                        ].map((preset) => (
+                            <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() =>
+                                    navigate(`/cambusa/nuova?branca=${encodeURIComponent(preset.branca)}&attivita=${encodeURIComponent(preset.attivita)}`)
+                                }
+                                className="rounded-2xl bg-white dark:bg-gray-900/70 border border-gray-200 dark:border-gray-700 hover:border-scout-green p-3 text-left transition-all flex items-center justify-between gap-2 min-h-[56px] cursor-pointer"
+                            >
+                                <div className="min-w-0">
+                                    <span className={cn('inline-block px-2 py-0.5 rounded-md text-[10px] font-black', preset.pill)}>
+                                        {preset.branca}
+                                    </span>
+                                    <p className="text-xs font-extrabold text-gray-900 dark:text-white truncate mt-1">
+                                        {preset.label}
+                                    </p>
+                                    <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">
+                                        {preset.sub}
+                                    </p>
+                                </div>
+                                <ArrowRight size={14} className="text-scout-green shrink-0" aria-hidden="true" />
+                            </button>
+                        ))}
+                    </div>
+                )}
             </section>
 
             {/* Cambuse Attive e Bozze */}

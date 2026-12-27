@@ -61,6 +61,37 @@ const DEPARTMENTS: Department[] = [
     'Materiale di consumo',
 ];
 
+const DEPT_COLORS: Record<Department, { pillCls: string; headerBgCls: string }> = {
+    Ortofrutta: {
+        pillCls: 'bg-emerald-600 text-white',
+        headerBgCls: 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/70 dark:border-emerald-800/60',
+    },
+    'Pane e forno': {
+        pillCls: 'bg-amber-600 text-white',
+        headerBgCls: 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200/70 dark:border-amber-800/60',
+    },
+    Dispensa: {
+        pillCls: 'bg-orange-600 text-white',
+        headerBgCls: 'bg-orange-50/70 dark:bg-orange-950/30 border-orange-200/70 dark:border-orange-800/60',
+    },
+    'Frigo e latticini': {
+        pillCls: 'bg-sky-600 text-white',
+        headerBgCls: 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-200/70 dark:border-sky-800/60',
+    },
+    'Banco fresco': {
+        pillCls: 'bg-rose-600 text-white',
+        headerBgCls: 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200/70 dark:border-rose-800/60',
+    },
+    Bevande: {
+        pillCls: 'bg-cyan-700 text-white',
+        headerBgCls: 'bg-cyan-50/70 dark:bg-cyan-950/30 border-cyan-200/70 dark:border-cyan-800/60',
+    },
+    'Materiale di consumo': {
+        pillCls: 'bg-slate-600 text-white',
+        headerBgCls: 'bg-slate-100/80 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700',
+    },
+};
+
 export function CambusaSpesaView({
     plan,
     summary,
@@ -259,7 +290,7 @@ export function CambusaSpesaView({
 
     return (
         <>
-        <div className="space-y-5 cambusa-step-enter">
+        <div className="space-y-5 pb-20 md:pb-16 cambusa-step-enter">
             {/* Conflitti sincronizzazione offline */}
             {syncConflicts.length > 0 && (
                 <section
@@ -549,16 +580,18 @@ export function CambusaSpesaView({
                         <h2 className="text-base font-black text-gray-900 dark:text-white px-1">
                             {winData.label}
                         </h2>
-                        {Array.from(winData.depts.entries()).map(([dept, rows]) => (
+                        {Array.from(winData.depts.entries()).map(([dept, rows]) => {
+                            const theme = DEPT_COLORS[dept] || DEPT_COLORS['Materiale di consumo'];
+                            return (
                             <div
                                 key={`${winId}_${dept}`}
                                 className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl overflow-hidden shadow-xs"
                             >
-                                <div className="px-4 py-2.5 bg-gray-50 dark:bg-gray-900/50 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                                    <span className="text-xs font-extrabold uppercase tracking-wide text-gray-700 dark:text-gray-300">
+                                <div className={cn('px-4 py-2.5 border-b flex items-center justify-between gap-2', theme.headerBgCls)}>
+                                    <span className={cn('px-3 py-1 rounded-full text-xs font-black tracking-wide shadow-2xs', theme.pillCls)}>
                                         {dept}
                                     </span>
-                                    <span className="text-[11px] font-bold text-gray-500">
+                                    <span className="text-[11px] font-extrabold text-gray-700 dark:text-gray-200">
                                         {rows.filter((r) => r.preso).length}/{rows.length} presi
                                     </span>
                                 </div>
@@ -590,10 +623,10 @@ export function CambusaSpesaView({
                                                         aria-pressed={item.preso}
                                                         aria-label={`Segna ${item.nome} come ${item.preso ? 'da comprare' : 'preso'}`}
                                                         className={cn(
-                                                            'min-w-[44px] min-h-[44px] rounded-xl border-2 flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                                                            'min-w-[44px] min-h-[44px] rounded-full border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer',
                                                             item.preso
                                                                 ? 'bg-scout-green border-scout-green text-white cambusa-check-pop'
-                                                                : 'bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-transparent hover:border-scout-green'
+                                                                : 'bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-500 text-transparent hover:border-scout-green'
                                                         )}
                                                     >
                                                         <Check size={18} strokeWidth={3} />
@@ -819,38 +852,50 @@ export function CambusaSpesaView({
                                     })}
                                 </div>
                             </div>
-                        ))}
+                            );
+                        })}
                     </section>
                 ))
             )}
         </div>
-        {undoState && (
-            <div
-                role="status"
-                className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-5 z-40 max-w-md mx-auto rounded-2xl bg-gray-900 dark:bg-gray-700 text-white px-4 py-2.5 shadow-xl border border-gray-700 dark:border-gray-500 flex items-center justify-between gap-2 text-xs font-bold no-print"
-            >
-                <span className="truncate">Aggiornato «{undoState.item.nome}»</span>
-                <button
-                    type="button"
-                    onClick={async () => {
-                        const target = undoState;
-                        setUndoState(null);
-                        await handleCheckoffMutation(
-                            target.item,
-                            {
-                                preso: target.prevState.preso,
-                                quantitaPresaConfezioni: target.prevState.quantitaPresaConfezioni,
-                                quantitaPresaUnita: target.prevState.quantitaPresaUnita,
-                            },
-                            false
-                        );
-                    }}
-                    className="inline-flex items-center gap-1 underline cursor-pointer min-h-[36px] px-2 shrink-0"
-                >
-                    <RotateCcw size={13} /> Annulla spunta
-                </button>
-            </div>
-        )}
+        <div
+            role={undoState ? 'status' : undefined}
+            className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-5 z-40 max-w-lg mx-auto rounded-2xl bg-gray-900 dark:bg-gray-700 text-white px-4 py-2.5 shadow-xl border border-gray-700 dark:border-gray-500 flex items-center justify-between gap-3 text-xs font-bold no-print"
+        >
+            {undoState ? (
+                <>
+                    <span className="truncate">Aggiornato «{undoState.item.nome}»</span>
+                    <button
+                        type="button"
+                        onClick={async () => {
+                            const target = undoState;
+                            setUndoState(null);
+                            await handleCheckoffMutation(
+                                target.item,
+                                {
+                                    preso: target.prevState.preso,
+                                    quantitaPresaConfezioni: target.prevState.quantitaPresaConfezioni,
+                                    quantitaPresaUnita: target.prevState.quantitaPresaUnita,
+                                },
+                                false
+                            );
+                        }}
+                        className="inline-flex items-center gap-1 underline cursor-pointer min-h-[36px] px-2 shrink-0 text-emerald-300"
+                    >
+                        <RotateCcw size={13} /> Annulla spunta
+                    </button>
+                </>
+            ) : (
+                <>
+                    <span>
+                        {takenCount} / {summary.items.length} articoli presi
+                    </span>
+                    <span className="text-emerald-300">
+                        Previsto {formatEuroCents(summary.totalePrevistoCentesimi)}
+                    </span>
+                </>
+            )}
+        </div>
         </>
     );
 }

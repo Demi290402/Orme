@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
     Lock,
     Unlock,
@@ -10,9 +11,11 @@ import {
     AlertTriangle,
     RotateCcw,
     ArrowLeftRight,
+    ArrowRight,
     Check,
     SlidersHorizontal,
     Info,
+    ShoppingBasket,
 } from 'lucide-react';
 import {
     CambusaPlan,
@@ -247,6 +250,63 @@ export function CambusaMenuView({
 
     return (
         <div className="space-y-5 cambusa-step-enter">
+            {/* Twin top summary cards (Budget + Vai alla Spesa) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="rounded-3xl bg-[#FAF8F4] dark:bg-gray-800 border border-amber-200/80 dark:border-gray-700 p-4 flex items-center gap-3.5 shadow-xs">
+                    <div className="w-16 h-16 rounded-2xl bg-white border border-amber-200 p-1.5 shrink-0 flex items-center justify-center">
+                        <img
+                            src="/images/cambusa/mascot-sacca.jpg"
+                            alt=""
+                            className="w-full h-full object-contain rounded-xl"
+                        />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-[11px] font-extrabold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                            Costo previsto spesa
+                        </p>
+                        <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="text-xl font-black text-gray-900 dark:text-white">
+                                {formatEuroCents(summary.totalePrevistoCentesimi)}
+                            </span>
+                            {plan.configurazione.budgetCentesimi !== null && (
+                                <span className="text-xs font-bold text-gray-600 dark:text-gray-300">
+                                    / budget {formatEuroCents(plan.configurazione.budgetCentesimi)}
+                                </span>
+                            )}
+                        </div>
+                        {summary.prezziMancantiCount > 0 ? (
+                            <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                                {summary.prezziMancantiCount} prezzi da stimare o inserire in negozio
+                            </p>
+                        ) : (
+                            <p className="text-[11px] font-semibold text-scout-green-dark dark:text-emerald-300">
+                                Stima allineata ai prezzi salvati
+                            </p>
+                        )}
+                    </div>
+                </div>
+
+                <Link
+                    to={`/cambusa/${plan.id}/spesa`}
+                    className="group rounded-3xl bg-scout-green hover:bg-scout-green-dark text-white p-4 sm:p-5 flex items-center justify-between gap-4 shadow-sm transition-colors min-h-[84px]"
+                >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                        <span className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                            <ShoppingBasket size={24} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-extrabold uppercase tracking-wide text-white/80">
+                                Lista divisa per reparti
+                            </p>
+                            <p className="text-lg font-black leading-tight">
+                                Vai alla Spesa ({summary.items.length} articoli)
+                            </p>
+                        </div>
+                    </div>
+                    <ArrowRight size={20} className="shrink-0 transition-transform group-hover:translate-x-1" aria-hidden="true" />
+                </Link>
+            </div>
+
             {/* Barra azioni menu */}
             <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -286,20 +346,9 @@ export function CambusaMenuView({
                     </button>
                 </div>
 
-                {/* Totale stimato e budget inline */}
-                <div className="flex items-center gap-3 text-xs">
-                    <div className="text-right">
-                        <p className="text-gray-500 dark:text-gray-400">Costo previsto spesa</p>
-                        <p className="font-black text-sm text-gray-900 dark:text-white">
-                            {formatEuroCents(summary.totalePrevistoCentesimi)}
-                            {summary.prezziMancantiCount > 0 && (
-                                <span className="ml-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                                    ({summary.prezziMancantiCount} prezzi mancanti)
-                                </span>
-                            )}
-                        </p>
-                    </div>
-                </div>
+                <p className="text-xs font-bold text-gray-500 dark:text-gray-400">
+                    Tocca «Cambia» per vedere subito l&apos;impatto sulla spesa
+                </p>
             </div>
 
             {undoSnapshot && (
@@ -668,7 +717,16 @@ export function CambusaMenuView({
                                             )}
                                         >
                                             <div className="flex items-start gap-3.5">
-                                                <DishIllustration type={primaryRecipe?.svgMotif || 'pasta'} />
+                                                <DishIllustration
+                                                    type={primaryRecipe?.svgMotif || 'pasta'}
+                                                    size="lg"
+                                                    className="hidden sm:flex"
+                                                />
+                                                <DishIllustration
+                                                    type={primaryRecipe?.svgMotif || 'pasta'}
+                                                    size="md"
+                                                    className="sm:hidden"
+                                                />
                                                 <div className="min-w-0 flex-1 space-y-1">
                                                     <div className="flex flex-wrap items-center gap-1.5">
                                                         <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-scout-green-dark dark:text-emerald-300 text-[11px] font-extrabold">

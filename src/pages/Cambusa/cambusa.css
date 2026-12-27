@@ -11,6 +11,30 @@
     }
 }
 
+@keyframes cambusa-pop-in {
+    0% {
+        opacity: 0;
+        transform: scale(0.72);
+    }
+    70% {
+        opacity: 1;
+        transform: scale(1.07);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes cambusa-bag-bob {
+    0%, 100% {
+        transform: translateY(0) rotate(-1.5deg);
+    }
+    50% {
+        transform: translateY(-7px) rotate(1.5deg);
+    }
+}
+
 @keyframes cambusa-steam-drift {
     0% {
         opacity: 0;
@@ -38,8 +62,31 @@
     }
 }
 
+@keyframes cambusa-pulse-ring {
+    0% {
+        opacity: 0.55;
+        transform: scale(1);
+    }
+    70% {
+        opacity: 0;
+        transform: scale(1.45);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(1.45);
+    }
+}
+
 .cambusa-step-enter {
     animation: cambusa-step-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cambusa-pop-in {
+    animation: cambusa-pop-in 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.cambusa-bag-bob {
+    animation: cambusa-bag-bob 2.2s ease-in-out infinite;
 }
 
 .cambusa-steam-1 {
@@ -58,6 +105,10 @@
     animation: cambusa-row-confirm 220ms ease-out;
 }
 
+.cambusa-hotspot-ring {
+    animation: cambusa-pulse-ring 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 .cambusa-lid-transition {
     transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
     transform-origin: 58px 82px;
@@ -65,10 +116,13 @@
 
 @media (prefers-reduced-motion: reduce) {
     .cambusa-step-enter,
+    .cambusa-pop-in,
+    .cambusa-bag-bob,
     .cambusa-steam-1,
     .cambusa-steam-2,
     .cambusa-steam-3,
-    .cambusa-check-pop {
+    .cambusa-check-pop,
+    .cambusa-hotspot-ring {
         animation: none !important;
         transition: none !important;
     }
