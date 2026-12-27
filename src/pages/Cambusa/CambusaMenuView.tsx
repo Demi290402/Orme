@@ -16,7 +16,10 @@ import {
     SlidersHorizontal,
     Info,
     ShoppingBasket,
+    Award,
+    Compass,
 } from 'lucide-react';
+import { getActivitiesForDate } from '@/lib/cambusa/activities';
 import {
     CambusaPlan,
     MealCourseAssignment,
@@ -88,6 +91,8 @@ export function CambusaMenuView({
     const [showVarietyPanel, setShowVarietyPanel] = useState(false);
     const [showHowEvaluated, setShowHowEvaluated] = useState(false);
     const [showRecipeModal, setShowRecipeModal] = useState(false);
+    const [recipeModalMode, setRecipeModalMode] = useState<'gruppo' | 'specialita'>('gruppo');
+    const [recipeModalDefaultSlotId, setRecipeModalDefaultSlotId] = useState<string | undefined>(undefined);
     const [busy, setBusy] = useState(false);
 
     // Stato cambio piatto con anteprima diff spesa
@@ -323,7 +328,25 @@ export function CambusaMenuView({
                     <button
                         type="button"
                         disabled={busy || isOfflineView}
-                        onClick={() => setShowRecipeModal(true)}
+                        onClick={() => {
+                            setRecipeModalMode('specialita');
+                            setRecipeModalDefaultSlotId(undefined);
+                            setShowRecipeModal(true);
+                        }}
+                        className="min-h-[44px] px-3.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-xs font-extrabold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                        <Award size={15} aria-hidden="true" />
+                        <span>Specialità Cuoco</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        disabled={busy || isOfflineView}
+                        onClick={() => {
+                            setRecipeModalMode('gruppo');
+                            setRecipeModalDefaultSlotId(undefined);
+                            setShowRecipeModal(true);
+                        }}
                         className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 text-xs font-bold text-gray-800 dark:text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
                     >
                         <Plus size={15} aria-hidden="true" />
@@ -653,11 +676,23 @@ export function CambusaMenuView({
             <div className="space-y-5">
                 {visibleDates.map((dateStr) => {
                     const daySlots = plan.configurazione.pasti.filter((s) => s.date === dateStr);
+                    const dayActivities = getActivitiesForDate(plan.configurazione.attivitaProgrammate, dateStr);
                     return (
                         <section key={dateStr} className="space-y-3">
-                            <h2 className="text-sm font-black uppercase tracking-wide text-gray-700 dark:text-gray-300 px-1">
-                                {formatCompactDateIt(dateStr)}
-                            </h2>
+                            <div className="flex flex-wrap items-center gap-2 px-1">
+                                <h2 className="text-sm font-black uppercase tracking-wide text-gray-700 dark:text-gray-300">
+                                    {formatCompactDateIt(dateStr)}
+                                </h2>
+                                {dayActivities.map((act) => (
+                                    <span
+                                        key={act.id}
+                                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-900 dark:text-sky-200 text-[11px] font-extrabold border border-sky-200 dark:border-sky-800"
+                                    >
+                                        <Compass size={12} aria-hidden="true" />
+                                        <span>{act.titolo}</span>
+                                    </span>
+                                ))}
+                            </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                                 {daySlots.map((slot) => {
                                     const att = resolveSlotAttendance(plan.branca, plan.configurazione, slot);
@@ -739,6 +774,15 @@ export function CambusaMenuView({
                                                         {assign?.locked && (
                                                             <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200 text-[10px] font-extrabold">
                                                                 <Lock size={10} /> Bloccato
+                                                            </span>
+                                                        )}
+                                                        {primaryRecipe?.isSpecialitaCuoco && (
+                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-black">
+                                                                <Award size={10} aria-hidden="true" />
+                                                                <span>
+                                                                    Specialità Cuoco
+                                                                    {primaryRecipe.propostoDa ? ` · ${primaryRecipe.propostoDa}` : ''}
+                                                                </span>
                                                             </span>
                                                         )}
                                                     </div>
@@ -842,6 +886,21 @@ export function CambusaMenuView({
                                                             <button
                                                                 type="button"
                                                                 disabled={busy}
+                                                                onClick={() => {
+                                                                    setRecipeModalMode('specialita');
+                                                                    setRecipeModalDefaultSlotId(slot.id);
+                                                                    setShowRecipeModal(true);
+                                                                }}
+                                                                className="min-h-[44px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                                                                title="Assegna una ricetta di Specialità Cuoco a questo pasto"
+                                                            >
+                                                                <Award size={14} aria-hidden="true" />
+                                                                <span>Specialità</span>
+                                                            </button>
+
+                                                            <button
+                                                                type="button"
+                                                                disabled={busy}
                                                                 onClick={() => void handleToggleLock(slot.id, activeUnitId)}
                                                                 aria-pressed={Boolean(assign?.locked)}
                                                                 className="min-h-[44px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer ml-auto"
@@ -864,9 +923,37 @@ export function CambusaMenuView({
 
             {showRecipeModal && (
                 <GroupRecipeModal
+                    mode={recipeModalMode}
+                    defaultSlotId={recipeModalDefaultSlotId}
+                    availableSlots={plan.configurazione.pasti
+                        .filter((s) => isCookedByCambusa(s.source))
+                        .map((s) => ({
+                            slotId: s.id,
+                            date: s.date,
+                            meal: s.meal,
+                            label: `${formatCompactDateIt(s.date)} · ${MEAL_NAMES[s.meal]}`,
+                        }))}
                     onClose={() => setShowRecipeModal(false)}
-                    onSave={async (rec) => {
+                    onSave={async (rec, assignedSlotId) => {
                         await onSaveCustomRecipe(rec);
+                        if (assignedSlotId) {
+                            const activeUnitId = units.length === 1 ? units[0].unitId : selectedUnitId;
+                            const nextAssigns = buildUpdatedAssignmentsForRecipe(
+                                assignedSlotId,
+                                activeUnitId,
+                                0,
+                                rec,
+                                'replace'
+                            ).map((a) =>
+                                a.slotId === assignedSlotId && a.unitId === activeUnitId
+                                    ? { ...a, locked: true }
+                                    : a
+                            );
+                            await commitAssignments(
+                                nextAssigns,
+                                `Specialità Cuoco fissata: «${rec.nome}»`
+                            );
+                        }
                     }}
                 />
             )}

@@ -14,6 +14,7 @@ import {
     resolveSlotAttendance,
 } from './attendance';
 import { evaluateRecipeCompatibility, getEffectiveKitchenForSlot } from './compatibility';
+import { getActivitiesForDate } from './activities';
 import { getIngredientById } from './ingredients';
 import { RECIPE_CATALOG, getRecipeById } from './catalog';
 import { BrancaType } from '@/types';
@@ -119,7 +120,11 @@ function findBestCandidatesForLot(params: {
         preferLowerCost,
     } = params;
 
-    const { kitchen } = getEffectiveKitchenForSlot(config, slot.date, unitId);
+        const { kitchen } = getEffectiveKitchenForSlot(config, slot.date, unitId);
+    const dayActivities = getActivitiesForDate(config.attivitaProgrammate, slot.date);
+    const hasLightTrailLunch = dayActivities.some((a) => a.mealEffect === 'pranzo_sacco_leggero');
+    const hasHikeDay = dayActivities.some((a) => a.mealEffect === 'giornata_hike_zaino');
+    const hasFiestaDinner = dayActivities.some((a) => a.mealEffect === 'cena_festa_veloce');
     const pantryIds = new Set((config.dispensa || []).filter((d) => d.quantita > 0).map((d) => d.ingredientId));
     const candidates: ScoredRecipeCandidate[] = [];
 
@@ -178,6 +183,27 @@ function findBestCandidatesForLot(params: {
             const grams = estimateRecipeWeightPerPortionGrams(recipe);
             score -= Math.min(25, Math.round(grams / 40));
             if (recipe.acquaPreparazioneMlPerPorzione > 400) score -= 12;
+        }
+
+        // Preferenza forte per ricette facili, veloci e gradite ai ragazzi
+        if (recipe.isFacileVeloce) score += 18;
+        if (recipe.tempoPrepMin + recipe.tempoCotturaMin <= 22) score += 8;
+
+        // Adattamento automatico alle attività programmate (Uscita Natura, Hike, Serata Fiesta)
+        if (hasLightTrailLunch && slot.meal === 'pranzo') {
+            if (recipe.id === 'sacco_panino_cotto_mozzarella_mela') score += 32;
+            else if (recipe.categoria === 'pranzo_al_sacco') score += 18;
+        }
+        if (hasHikeDay) {
+            if (recipe.trasportabile) score += 24;
+            if (recipe.unaPentola || recipe.cottura === 'nessuna') score += 14;
+            const grams = estimateRecipeWeightPerPortionGrams(recipe);
+            score -= Math.min(25, Math.round(grams / 40));
+        }
+        if (hasFiestaDinner && slot.meal === 'cena') {
+            if (recipe.id === 'cena_fiesta_panino_wurstel' || recipe.id === 'cena_hamburger_patatine_forno') {
+                score += 34;
+            }
         }
 
         if (slot.source === 'sacco_nostro' && recipe.categoria === 'pranzo_al_sacco') {

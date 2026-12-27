@@ -503,8 +503,37 @@ export function CambusaSpesaView({
             {showAddExtra && (
                 <form
                     onSubmit={handleAddExtra}
-                    className="bg-white dark:bg-gray-800 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end"
+                    className="bg-white dark:bg-gray-800 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 space-y-3"
                 >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-gray-500 dark:text-gray-400 mr-1">
+                            Rapidi cucina/campo:
+                        </span>
+                        {[
+                            { nome: 'Carta da forno', qty: '2', unit: 'pz' as UnitType },
+                            { nome: 'Rotolone Scottex', qty: '2', unit: 'pz' as UnitType },
+                            { nome: 'Spugne e sgrassatore', qty: '1', unit: 'pz' as UnitType },
+                            { nome: 'Alluminio e pellicola', qty: '1', unit: 'pz' as UnitType },
+                            { nome: 'Guanti monouso', qty: '1', unit: 'pz' as UnitType },
+                            { nome: 'Detersivo piatti bio', qty: '1', unit: 'pz' as UnitType },
+                        ].map((preset) => (
+                            <button
+                                key={preset.nome}
+                                type="button"
+                                onClick={() => {
+                                    setExtraName(preset.nome);
+                                    setExtraDept('Materiale di consumo');
+                                    setExtraQty(preset.qty);
+                                    setExtraUnit(preset.unit);
+                                    setExtraNonFood(true);
+                                }}
+                                className="min-h-[34px] px-2.5 rounded-lg bg-gray-100 dark:bg-gray-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-gray-200 dark:border-gray-700 text-[11px] font-bold text-gray-800 dark:text-gray-200 cursor-pointer"
+                            >
+                                + {preset.nome}
+                            </button>
+                        ))}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end">
                     <label className="block space-y-1 sm:col-span-2">
                         <span className="text-xs font-bold text-gray-700 dark:text-gray-200">Articolo extra</span>
                         <input
@@ -565,6 +594,7 @@ export function CambusaSpesaView({
                         >
                             Salva
                         </button>
+                    </div>
                     </div>
                 </form>
             )}

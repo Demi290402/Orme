@@ -17,11 +17,12 @@ import {
     Utensils,
     Sparkles,
 } from 'lucide-react';
-import { BrancaType, Location, User } from '@/types';
+import { BrancaType, Location } from '@/types';
 import { getEventi, EventoCalendario } from '@/lib/calendario';
 import { getAttrezziForEvento } from '@/lib/inventario';
-import { getAllUsers, getLocations, getUser } from '@/lib/data';
+import { getLocations, getUser } from '@/lib/data';
 import { isOnline } from '@/lib/offline';
+import { applyFieldActivityToSlots } from '@/lib/cambusa/activities';
 import { enumerateLocalDatesInclusive, formatCompactDateIt, formatDateRangeIt } from '@/lib/cambusa/dates';
 import { INGREDIENT_CATALOG, formatEuroCents } from '@/lib/cambusa/ingredients';
 import {
@@ -41,14 +42,11 @@ import {
 import { generateMenuAssignments } from '@/lib/cambusa/planner';
 import { calculateShoppingSummary } from '@/lib/cambusa/shopping';
 import {
-    CambusaPlanAuthorization,
     listGroupCustomRecipes,
     listGroupPriceMemory,
-    listPlanAuthorizations,
     loadCambusaPlanById,
-    removePlanAuthorization,
     saveCambusaPlan,
-    upsertPlanAuthorization,
+    saveGroupCustomRecipe,
 } from '@/lib/cambusa/service';
 import {
     AllergenId,
@@ -56,10 +54,14 @@ import {
     CambusaPlan,
     ConstraintSeverity,
     DietaryRequirement,
+    KitchenEquipmentId,
     KitchenProfile,
+    MealSlotConfig,
     MealSource,
     MealType,
     PantryEntry,
+    PlannedFieldActivity,
+    RecipeDefinition,
     StoreDef,
     UnitType,
 } from '@/lib/cambusa/types';
@@ -68,6 +70,7 @@ import { KitchenScene } from './components/KitchenScene';
 import { AttendanceCircleStage } from './components/AttendanceCircleStage';
 import { MealPlatesSelector } from './components/MealPlatesSelector';
 import { BudgetBagSlider } from './components/BudgetBagSlider';
+import { GroupRecipeModal } from './components/GroupRecipeModal';
 import {
     CookingStyleFocus,
     CookingStylePicker,
@@ -203,11 +206,9 @@ export function CambusaWizard() {
     const [showCustomStep2, setShowCustomStep2] = useState(false);
     const [showCustomStep4, setShowCustomStep4] = useState(false);
     const [activeDayIdx, setActiveDayIdx] = useState(0);
+    const [specialitaTargetSlot, setSpecialitaTargetSlot] = useState<MealSlotConfig | null>(null);
 
-    const [groupUsers, setGroupUsers] = useState<User[]>([]);
     const [currentUserId, setCurrentUserId] = useState<string>('');
-    const [authRows, setAuthRows] = useState<CambusaPlanAuthorization[]>([]);
-    const [pendingAuthGrants, setPendingAuthGrants] = useState<Record<string, 'gestore' | 'solo_spesa'>>({});
     const [budgetInput, setBudgetInput] = useState('');
 
     useEffect(() => {
@@ -224,13 +225,9 @@ export function CambusaWizard() {
                 }
                 if (!cancelled) setCurrentUserId(user.id);
 
-                const [locs, users] = await Promise.all([
-                    getLocations().catch(() => []),
-                    getAllUsers().catch(() => []),
-                ]);
+                const locs = await getLocations().catch(() => []);
                 if (!cancelled) {
                     setLocations(locs);
-                    setGroupUsers(users.filter((u) => u.id !== user.id && u.membershipStatus === 'attivo'));
                 }
 
                 if (editingId) {
@@ -269,8 +266,6 @@ export function CambusaWizard() {
                     if (nextPlan.configurazione.budgetCentesimi !== null) {
                         setBudgetInput((nextPlan.configurazione.budgetCentesimi / 100).toFixed(2).replace('.', ','));
                     }
-                    const existingAuth = await listPlanAuthorizations(nextPlan.id);
-                    if (!cancelled) setAuthRows(existingAuth);
                     return;
                 }
 
@@ -453,11 +448,6 @@ export function CambusaWizard() {
                 return;
             }
 
-            // Salva collaboratori selezionati
-            for (const [uid, perm] of Object.entries(pendingAuthGrants)) {
-                await upsertPlanAuthorization(saved.plan.id, uid, perm);
-            }
-
             if (mode === 'draft_exit') {
                 navigate('/cambusa');
             } else {
@@ -591,6 +581,102 @@ export function CambusaWizard() {
                     ...w,
                     negozioIds: [primaryStoreId],
                 })),
+            };
+        });
+    };
+
+    const lockedSpecialitaBySlotId: Record<string, { recipeName: string; propostoDa?: string }> = {};
+    for (const assign of plan.configurazione.menuAssignments || []) {
+        const firstSpec = assign.courses.find((c) => c.recipeSnapshot?.isSpecialitaCuoco);
+        if (firstSpec?.recipeSnapshot) {
+            lockedSpecialitaBySlotId[assign.slotId] = {
+                recipeName: firstSpec.recipeSnapshot.nome,
+                propostoDa: firstSpec.recipeSnapshot.propostoDa,
+            };
+        }
+    }
+
+    const handleAddFieldActivity = (activity: PlannedFieldActivity) => {
+        updateConfig((c) => ({
+            ...c,
+            attivitaProgrammate: [...(c.attivitaProgrammate || []), activity],
+            pasti: applyFieldActivityToSlots(c.pasti, activity),
+        }));
+    };
+
+    const handleRemoveFieldActivity = (activityId: string) => {
+        updateConfig((c) => ({
+            ...c,
+            attivitaProgrammate: (c.attivitaProgrammate || []).filter((a) => a.id !== activityId),
+        }));
+    };
+
+    const handleAssignSpecialitaRecipe = async (recipe: RecipeDefinition, assignedSlotId?: string) => {
+        if (isOnline()) {
+            await saveGroupCustomRecipe(recipe).catch(() => null);
+        }
+        const targetId = assignedSlotId || specialitaTargetSlot?.id;
+        if (!targetId) return;
+        updateConfig((c) => {
+            const slotObj = c.pasti.find((s) => s.id === targetId);
+            if (!slotObj) return c;
+            const nextPasti = c.pasti.map((s) =>
+                s.id === targetId && s.source !== 'cucina_noi' && s.source !== 'sacco_nostro'
+                    ? { ...s, source: 'cucina_noi' as const }
+                    : s
+            );
+            const filteredAssigns = (c.menuAssignments || []).filter(
+                (a) => !(a.slotId === targetId && a.unitId === 'comune')
+            );
+            return {
+                ...c,
+                pasti: nextPasti,
+                menuAssignments: [
+                    ...filteredAssigns,
+                    {
+                        slotId: targetId,
+                        date: slotObj.date,
+                        meal: slotObj.meal,
+                        unitId: 'comune',
+                        locked: true,
+                        courses: [
+                            {
+                                courseId: `${targetId}_spec_${Date.now()}`,
+                                recipeId: recipe.id,
+                                recipeVersion: recipe.version,
+                                recipeSnapshot: recipe,
+                                locked: true,
+                                reasonText: recipe.propostoDa
+                                    ? `Specialità Cuoco · ${recipe.propostoDa}`
+                                    : 'Specialità Cuoco',
+                            },
+                        ],
+                    },
+                ],
+            };
+        });
+        setSpecialitaTargetSlot(null);
+    };
+
+    const handleClearSpecialita = (slotId: string) => {
+        updateConfig((c) => ({
+            ...c,
+            menuAssignments: (c.menuAssignments || []).filter((a) => a.slotId !== slotId),
+        }));
+    };
+
+    const handleToggleKitchenEquipment = (eq: KitchenEquipmentId) => {
+        updateConfig((c) => {
+            const hasIt = c.cucina.attrezziConfermati.includes(eq);
+            const nextAttrezzi = hasIt
+                ? c.cucina.attrezziConfermati.filter((x) => x !== eq)
+                : [...c.cucina.attrezziConfermati, eq];
+            return {
+                ...c,
+                cucina: {
+                    ...c.cucina,
+                    attrezziConfermati: nextAttrezzi,
+                },
             };
         });
     };
@@ -1383,6 +1469,7 @@ export function CambusaWizard() {
                             </div>
 
                             <MealPlatesSelector
+                                branca={plan.branca}
                                 dates={dates}
                                 activeDayIdx={activeDayIdx}
                                 onSelectDay={setActiveDayIdx}
@@ -1390,6 +1477,12 @@ export function CambusaWizard() {
                                 personeRiferimento={overview.personeRiferimento}
                                 mealLabels={MEAL_LABELS}
                                 mealSources={MEAL_SOURCES}
+                                activities={plan.configurazione.attivitaProgrammate || []}
+                                onAddActivity={handleAddFieldActivity}
+                                onRemoveActivity={handleRemoveFieldActivity}
+                                lockedSpecialitaBySlotId={lockedSpecialitaBySlotId}
+                                onOpenSpecialitaForSlot={(slot) => setSpecialitaTargetSlot(slot)}
+                                onClearSpecialitaForSlot={handleClearSpecialita}
                                 onQuickPresetMain={() =>
                                     updateConfig((c) => ({
                                         ...c,
@@ -1525,6 +1618,8 @@ export function CambusaWizard() {
                                 hasFrigo={plan.configurazione.cucina.hasFrigo === true}
                                 hasAcquaPotabile={plan.configurazione.cucina.hasAcquaPotabile === true}
                                 divietoFuochi={plan.configurazione.cucina.divietoFuochi}
+                                attrezziConfermati={plan.configurazione.cucina.attrezziConfermati}
+                                onToggleEquipment={handleToggleKitchenEquipment}
                                 onToggleFrigo={() =>
                                     updateConfig((c) => ({
                                         ...c,
@@ -1683,7 +1778,7 @@ export function CambusaWizard() {
                                     Cosa dobbiamo tenere fuori dal menu?
                                 </h2>
                                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-1">
-                                    Inserisci solo numeri anonimi (mai nomi di ragazzi o diagnosi). Chi ha solo «Solo spesa» non vedrà questa sezione.
+                                    Inserisci solo numeri anonimi (mai nomi di ragazzi o diagnosi). Condivise con la Comunità Capi attiva del gruppo.
                                 </p>
                             </div>
 
@@ -2155,62 +2250,22 @@ export function CambusaWizard() {
                                 }
                             />
 
-                            {/* Collaboratori Co.Ca. */}
-                            {groupUsers.length > 0 && (
-                                <div className="border-t border-gray-100 dark:border-gray-700 pt-4 space-y-2.5">
-                                    <h3 className="text-sm font-extrabold text-gray-900 dark:text-white flex items-center gap-1.5">
-                                        <Users size={16} className="text-scout-green" aria-hidden="true" />
-                                        <span>Chi può aprire questa cambusa</span>
-                                    </h3>
-                                    <p className="text-[11px] text-gray-600 dark:text-gray-300">
-                                        «Solo spesa» vede e spunta la lista articoli, senza accedere ai vincoli alimentari riservati.
-                                    </p>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                        {groupUsers.map((gu) => {
-                                            const existingPerm = authRows.find((a) => a.userId === gu.id)?.permesso;
-                                            const selectedPerm = pendingAuthGrants[gu.id] ?? existingPerm ?? '';
-                                            return (
-                                                <div
-                                                    key={gu.id}
-                                                    className="rounded-xl border border-gray-200 dark:border-gray-700 p-2.5 flex items-center justify-between gap-2 bg-gray-50/70 dark:bg-gray-900/40"
-                                                >
-                                                    <span className="text-xs font-bold text-gray-900 dark:text-white truncate">
-                                                        {gu.nickname}
-                                                    </span>
-                                                    <select
-                                                        value={selectedPerm}
-                                                        onChange={async (e) => {
-                                                            const val = e.target.value as '' | 'gestore' | 'solo_spesa';
-                                                            if (editingId) {
-                                                                if (!val) {
-                                                                    await removePlanAuthorization(plan.id, gu.id);
-                                                                    setAuthRows((prev) => prev.filter((a) => a.userId !== gu.id));
-                                                                } else {
-                                                                    await upsertPlanAuthorization(plan.id, gu.id, val);
-                                                                    const refreshed = await listPlanAuthorizations(plan.id);
-                                                                    setAuthRows(refreshed);
-                                                                }
-                                                            } else {
-                                                                setPendingAuthGrants((prev) => {
-                                                                    const next = { ...prev };
-                                                                    if (!val) delete next[gu.id];
-                                                                    else next[gu.id] = val;
-                                                                    return next;
-                                                                });
-                                                            }
-                                                        }}
-                                                        className="min-h-[40px] px-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-xs font-bold"
-                                                    >
-                                                        <option value="">Nessun accesso</option>
-                                                        <option value="solo_spesa">Solo spesa</option>
-                                                        <option value="gestore">Gestore completo</option>
-                                                    </select>
-                                                </div>
-                                            );
-                                        })}
+                            {/* Condivisione trasparente Comunità Capi */}
+                            <div className="border-t border-gray-100 dark:border-gray-700 pt-4">
+                                <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/60 dark:bg-emerald-950/30 p-3.5 flex items-start gap-3">
+                                    <span className="w-9 h-9 rounded-xl bg-scout-green text-white flex items-center justify-center shrink-0">
+                                        <Users size={17} aria-hidden="true" />
+                                    </span>
+                                    <div className="space-y-0.5">
+                                        <p className="text-xs font-black text-gray-900 dark:text-white">
+                                            Condivisa con tutta la Comunità Capi
+                                        </p>
+                                        <p className="text-[11px] text-gray-600 dark:text-gray-300">
+                                            Tutti i capi attivi del tuo gruppo possono consultare e modificare questa cambusa e la lista della spesa in piena trasparenza, senza restrizioni tra branche.
+                                        </p>
                                     </div>
                                 </div>
-                            )}
+                            </div>
                         </div>
                     )}
 
@@ -2338,6 +2393,21 @@ export function CambusaWizard() {
             </div>
 
             <MenuPreparingOverlay open={preparingMenu} />
+
+            {specialitaTargetSlot && (
+                <GroupRecipeModal
+                    mode="specialita"
+                    defaultSlotId={specialitaTargetSlot.id}
+                    availableSlots={plan.configurazione.pasti.map((s) => ({
+                        slotId: s.id,
+                        date: s.date,
+                        meal: s.meal,
+                        label: `${formatCompactDateIt(s.date)} · ${MEAL_LABELS[s.meal]}`,
+                    }))}
+                    onClose={() => setSpecialitaTargetSlot(null)}
+                    onSave={handleAssignSpecialitaRecipe}
+                />
+            )}
         </div>
     );
 }

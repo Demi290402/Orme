@@ -823,3 +823,189 @@ test('Diversificazione scout: stesso catalogo produce scelte diverse tra L/C, E/
 
     assert.ok(lcMenu !== rsMenu || egMenu !== rsMenu, 'Il generatore deve adattare i menu alle caratteristiche delle branche');
 });
+
+test('Elettrodomestici cucina: forno, congelatore, friggitrice e piastra filtrano le ricette compatibili', () => {
+    const straccettiForno = mod.getRecipeById('secondo_straccetti_manzo_forno');
+    const bastonciniForno = mod.getRecipeById('secondo_bastoncini_forno_insalata');
+    assert.ok(straccettiForno, 'Ricetta straccetti di manzo al forno presente');
+    assert.ok(bastonciniForno, 'Ricetta bastoncini di pesce al forno presente');
+
+    const baseLot = {
+        lotKey: 'base',
+        label: 'Base',
+        count: 20,
+        activeRequirements: [],
+        allergenExclusions: [],
+        excludedIngredients: [],
+        dietFlags: [],
+        requiresSeparatePrep: false,
+        isBase: true,
+    };
+
+    const kitchenNoOven = {
+        profile: 'casa_attrezzata',
+        fuochiCount: 4,
+        capienzaPentolaPorzioni: 40,
+        hasFrigo: true,
+        hasAcquaPotabile: true,
+        divietoFuochi: false,
+        tempoMaxMin: null,
+        cuochiCount: 2,
+        attrezziConfermati: ['fornello', 'pentola_grande', 'padella', 'frigo', 'acqua_potabile'],
+        inventarioLinks: [],
+    };
+    const resNoOven = mod.evaluateRecipeCompatibility({
+        recipe: straccettiForno,
+        source: 'cucina_noi',
+        kitchen: kitchenNoOven,
+        lot: baseLot,
+        totalSlotPortions: 20,
+        preferenceExcludedIngredientIds: [],
+    });
+    assert.equal(resNoOven.compatible, false, 'Senza forno gli straccetti al forno devono essere esclusi');
+
+    const kitchenOvenNoFreezer = { ...kitchenNoOven, attrezziConfermati: [...kitchenNoOven.attrezziConfermati, 'forno'] };
+    const resWithOven = mod.evaluateRecipeCompatibility({
+        recipe: straccettiForno,
+        source: 'cucina_noi',
+        kitchen: kitchenOvenNoFreezer,
+        lot: baseLot,
+        totalSlotPortions: 20,
+        preferenceExcludedIngredientIds: [],
+    });
+    assert.equal(resWithOven.compatible, true, 'Con forno confermato gli straccetti al forno devono essere compatibili');
+
+    const resNoFreezer = mod.evaluateRecipeCompatibility({
+        recipe: bastonciniForno,
+        source: 'cucina_noi',
+        kitchen: kitchenOvenNoFreezer,
+        lot: baseLot,
+        totalSlotPortions: 20,
+        preferenceExcludedIngredientIds: [],
+    });
+    assert.equal(resNoFreezer.compatible, false, 'Senza congelatore i bastoncini surgelati devono essere esclusi');
+
+    const kitchenOvenAndFreezer = { ...kitchenOvenNoFreezer, attrezziConfermati: [...kitchenOvenNoFreezer.attrezziConfermati, 'congelatore'] };
+    const resWithFreezer = mod.evaluateRecipeCompatibility({
+        recipe: bastonciniForno,
+        source: 'cucina_noi',
+        kitchen: kitchenOvenAndFreezer,
+        lot: baseLot,
+        totalSlotPortions: 20,
+        preferenceExcludedIngredientIds: [],
+    });
+    assert.equal(resWithFreezer.compatible, true, 'Con forno e congelatore i bastoncini al forno devono essere compatibili');
+});
+
+test('Ricette facili VdB e Attività di Branca (Uscita Natura / Hike) + Specialità Cuoco bloccata', () => {
+    // 1. Verifica presenza delle ricette facili e veloci richieste
+    for (const id of [
+        'primo_pastina_brodo_formaggino',
+        'secondo_cotolette_insalata',
+        'primo_pasta_ragu',
+        'primo_tortellini_panna_prosciutto',
+        'secondo_frittata_zucchine_insalata',
+        'primo_pasta_lenticchie_semplice',
+        'secondo_straccetti_manzo_forno',
+        'sacco_panino_cotto_mozzarella_mela',
+    ]) {
+        assert.ok(mod.getRecipeById(id), `Ricetta facile attesa mancante: ${id}`);
+    }
+
+    // 2. Uscita Natura L/C imposta pranzo al sacco e privilegia panini prosciutto/mozzarella/mela
+    const plan = mod.createDefaultCambusaPlan({
+        groupId: '101',
+        userId: 'u1',
+        branca: 'L/C',
+        attivitaTipo: 'vdb',
+        dataInizio: '2027-07-29',
+        dataFine: '2027-07-30',
+    });
+    plan.configurazione.presenze.lc = { lupetti: 20, vecchiLupi: 5, rsServizio: 0, cambusieri: 0, ospiti: 0 };
+    const uscitaNatura = {
+        id: 'act_natura_1',
+        presetId: 'uscita_natura',
+        titolo: 'Uscita Natura',
+        date: '2027-07-29',
+        mealEffect: 'pranzo_sacco_leggero',
+    };
+    plan.configurazione.attivitaProgrammate = [uscitaNatura];
+    plan.configurazione.pasti = mod.applyFieldActivityToSlots(
+        [
+            { id: '2027-07-29_colazione', date: '2027-07-29', meal: 'colazione', source: 'cucina_noi', unitSharing: 'comune' },
+            { id: '2027-07-29_pranzo', date: '2027-07-29', meal: 'pranzo', source: 'cucina_noi', unitSharing: 'comune' },
+            { id: '2027-07-30_colazione', date: '2027-07-30', meal: 'colazione', source: 'cucina_noi', unitSharing: 'comune' },
+        ],
+        uscitaNatura
+    );
+    assert.equal(plan.configurazione.pasti[1].source, 'sacco_nostro');
+
+    // 3. Specialità Cuoco (Pancake) fissata su colazione del 30/07: resiste alla generazione e calcola gli ingredienti per 25 persone
+    const pancakeTpl = mod.SPECIALITA_CUOCO_TEMPLATES.find((t) => t.id === 'spec_pancake');
+    assert.ok(pancakeTpl);
+    const pancakeRecipe = {
+        id: 'spec_pancake_custom',
+        version: 1,
+        nome: pancakeTpl.nomeDefault,
+        descrizioneBreve: pancakeTpl.descrizione,
+        categoria: pancakeTpl.categoria,
+        momentiAdatti: pancakeTpl.momentiAdatti,
+        resaBasePorzioni: pancakeTpl.resaBasePorzioni,
+        ingredienti: pancakeTpl.ingredienti,
+        passaggi: pancakeTpl.passaggi,
+        tempoPrepMin: pancakeTpl.tempoPrepMin,
+        tempoCotturaMin: pancakeTpl.tempoCotturaMin,
+        maxPorzioniPerLotto: 45,
+        cottura: pancakeTpl.cottura,
+        unaPentola: true,
+        attrezziRichiesti: pancakeTpl.attrezziRichiesti,
+        acquaPreparazioneMlPerPorzione: 0,
+        trasportabile: false,
+        conservazione: pancakeTpl.conservazione,
+        richiedeAcquaPotabile: false,
+        svgMotif: pancakeTpl.svgMotif,
+        isGroupRecipe: true,
+        isSpecialitaCuoco: true,
+        propostoDa: 'Sestiglia Rossi',
+    };
+    plan.configurazione.menuAssignments = [
+        {
+            slotId: '2027-07-30_colazione',
+            date: '2027-07-30',
+            meal: 'colazione',
+            unitId: 'comune',
+            locked: true,
+            courses: [
+                {
+                    courseId: 'c_spec_pancake',
+                    recipeId: pancakeRecipe.id,
+                    recipeVersion: 1,
+                    recipeSnapshot: pancakeRecipe,
+                    locked: true,
+                },
+            ],
+        },
+    ];
+
+    plan.configurazione.menuAssignments = mod.generateMenuAssignments(plan, [pancakeRecipe], { respectLocks: true });
+    const col30 = plan.configurazione.menuAssignments.find((a) => a.slotId === '2027-07-30_colazione');
+    assert.equal(col30?.courses[0]?.recipeId, 'spec_pancake_custom', 'La Specialità Cuoco bloccata non deve essere sovrascritta');
+
+    const pranzo29 = plan.configurazione.menuAssignments.find((a) => a.slotId === '2027-07-29_pranzo');
+    assert.equal(pranzo29?.courses[0]?.recipeId, 'sacco_panino_cotto_mozzarella_mela', 'Uscita Natura deve privilegiare i panini prosciutto, mozzarella e mela');
+
+    const summary = mod.calculateShoppingSummary(plan, [pancakeRecipe]);
+    const farinaRow = summary.items.find((i) => i.ingredienteId === 'farina_00');
+    assert.ok(farinaRow, 'La farina per i pancake Specialità Cuoco deve comparire nella spesa');
+    // 350g per 10 porzioni * 25 persone = 875 g -> 1 pacco da 1 kg
+    assert.equal(farinaRow.fabbisognoLordo, 875);
+    assert.equal(farinaRow.confezioniRichieste, 1);
+
+    // 4. Preset di branca E/G e R/S includono Hike di Squadriglia, Hike Capi, Uscita Natura e Hike R/S
+    const egPresets = mod.getPresetActivitiesForBranca('E/G').map((p) => p.presetId);
+    assert.ok(egPresets.includes('hike_squadriglia'));
+    assert.ok(egPresets.includes('hike_capi'));
+    assert.ok(egPresets.includes('uscita_natura'));
+    const rsPresets = mod.getPresetActivitiesForBranca('R/S').map((p) => p.presetId);
+    assert.ok(rsPresets.includes('hike_rs'));
+});

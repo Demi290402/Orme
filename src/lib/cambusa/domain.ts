@@ -1,4 +1,5 @@
 export * from './types';
+export * from './activities';
 export * from './dates';
 export * from './ingredients';
 export * from './catalog';

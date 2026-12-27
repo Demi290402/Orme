@@ -37,6 +37,12 @@ export type KitchenEquipmentId =
     | 'fornellone'
     | 'fuoco_legna'
     | 'forno'
+    | 'microonde'
+    | 'friggitrice'
+    | 'congelatore'
+    | 'piastra_griglia'
+    | 'frullatore'
+    | 'bollitore'
     | 'pentola_grande'
     | 'padella'
     | 'frigo'
@@ -44,6 +50,30 @@ export type KitchenEquipmentId =
     | 'acqua_potabile'
     | 'borracce_taniche'
     | 'tavolo_campo';
+
+export type FieldActivityPresetId =
+    | 'uscita_natura'
+    | 'hike_squadriglia'
+    | 'hike_capi'
+    | 'hike_rs'
+    | 'serata_fiesta'
+    | 'personalizzata';
+
+export type FieldActivityMealEffect =
+    | 'pranzo_sacco_leggero'
+    | 'giornata_hike_zaino'
+    | 'cena_festa_veloce'
+    | 'solo_promemoria';
+
+export interface PlannedFieldActivity {
+    id: string;
+    presetId: FieldActivityPresetId;
+    titolo: string;
+    date: string; // YYYY-MM-DD
+    endDate?: string;
+    mealEffect: FieldActivityMealEffect;
+    note?: string;
+}
 
 export type AllergenId =
     | 'glutine'
@@ -158,6 +188,9 @@ export interface RecipeDefinition {
     richiedeAcquaPotabile: boolean;
     svgMotif: 'colazione' | 'pasta' | 'legumi' | 'panino' | 'frutta' | 'insalata' | 'zuppa' | 'dolce';
     isGroupRecipe?: boolean;
+    isSpecialitaCuoco?: boolean;
+    propostoDa?: string;
+    isFacileVeloce?: boolean;
     isDraftIncomplete?: boolean;
     missingDataReasons?: string[];
 }
@@ -397,6 +430,7 @@ export interface CambusaPlanConfig {
     };
     eccezioni: AttendanceException[];
     pasti: MealSlotConfig[];
+    attivitaProgrammate?: PlannedFieldActivity[];
     cucina: KitchenConfig;
     tappe: RouteStageConfig[];
     finestreSpesa: ShoppingWindow[];

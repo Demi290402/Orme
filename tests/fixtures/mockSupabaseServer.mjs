@@ -384,28 +384,14 @@ export function createMockSupabaseServer(initialConfig = {}) {
         if (!isActiveMember(user) || !pianoId) return false;
         const plan = db.cambusa_piani.find((p) => p.id === pianoId);
         if (!plan || String(plan.group_id) !== String(user.group_id)) return false;
-        if (plan.created_by === user.id) return true;
-        return db.cambusa_piano_autorizzazioni.some(
-            (a) =>
-                a.piano_id === plan.id &&
-                String(a.group_id) === String(plan.group_id) &&
-                a.user_id === user.id &&
-                a.permesso === 'gestore'
-        );
+        return true;
     }
 
     function canAccessCambusaList(user, pianoId) {
         if (!isActiveMember(user) || !pianoId) return false;
         const plan = db.cambusa_piani.find((p) => p.id === pianoId);
         if (!plan || String(plan.group_id) !== String(user.group_id)) return false;
-        if (plan.created_by === user.id) return true;
-        return db.cambusa_piano_autorizzazioni.some(
-            (a) =>
-                a.piano_id === plan.id &&
-                String(a.group_id) === String(plan.group_id) &&
-                a.user_id === user.id &&
-                (a.permesso === 'gestore' || a.permesso === 'solo_spesa')
-        );
+        return true;
     }
 
     function upsertByConflictCols(rowsRef, items, conflictCols, defaultsFn) {
@@ -1183,28 +1169,23 @@ export function createMockSupabaseServer(initialConfig = {}) {
                     if (!isActiveMember(caller)) return sendJson(res, 200, []);
                     const list = db.cambusa_piani
                         .filter((p) => canAccessCambusaList(caller, p.id))
-                        .map((p) => {
-                            const auth = db.cambusa_piano_autorizzazioni.find(
-                                (a) => a.piano_id === p.id && a.user_id === caller.id
-                            );
-                            return {
-                                id: p.id,
-                                group_id: p.group_id,
-                                created_by: p.created_by,
-                                evento_id: p.evento_id ?? null,
-                                titolo: p.titolo,
-                                branca: p.branca,
-                                attivita_tipo: p.attivita_tipo,
-                                data_inizio: p.data_inizio,
-                                data_fine: p.data_fine,
-                                stato: p.stato,
-                                revisione: p.revisione,
-                                finestre_spesa: p.configurazione?.finestreSpesa ?? [],
-                                negozi: p.configurazione?.negozi ?? [],
-                                caller_permesso: p.created_by === caller.id ? 'creatore' : (auth?.permesso ?? 'nessuno'),
-                                updated_at: p.updated_at,
-                            };
-                        })
+                        .map((p) => ({
+                            id: p.id,
+                            group_id: p.group_id,
+                            created_by: p.created_by,
+                            evento_id: p.evento_id ?? null,
+                            titolo: p.titolo,
+                            branca: p.branca,
+                            attivita_tipo: p.attivita_tipo,
+                            data_inizio: p.data_inizio,
+                            data_fine: p.data_fine,
+                            stato: p.stato,
+                            revisione: p.revisione,
+                            finestre_spesa: p.configurazione?.finestreSpesa ?? [],
+                            negozi: p.configurazione?.negozi ?? [],
+                            caller_permesso: p.created_by === caller.id ? 'creatore' : 'gestore',
+                            updated_at: p.updated_at,
+                        }))
                         .sort((a, b) => a.data_inizio.localeCompare(b.data_inizio) || b.updated_at.localeCompare(a.updated_at));
                     return sendJson(res, 200, list);
                 }
@@ -2057,7 +2038,7 @@ export function createMockSupabaseServer(initialConfig = {}) {
                     }
                     if (req.method === 'DELETE') {
                         const matched = applyPostgrestFilters(db.cambusa_piani, filters);
-                        if (matched.some((p) => String(p.group_id) !== String(caller.group_id) || (p.created_by !== caller.id && !isGroupAdmin(caller)))) {
+                        if (matched.some((p) => !canManageCambusaPlan(caller, p.id))) {
                             return sendJson(res, 403, { code: '42501', message: 'Delete denied on cambusa_piani' });
                         }
                         const ids = new Set(matched.map((p) => p.id));

@@ -3,11 +3,13 @@ import {
     CambusaPlanConfig,
     DietaryLot,
     KitchenConfig,
+    KitchenEquipmentId,
     MealSource,
     RecipeDefinition,
     RouteStageConfig,
 } from './types';
 import { getIngredientById } from './ingredients';
+import { getActivitiesForDate } from './activities';
 
 export interface RecipeCompatibilityResult {
     compatible: boolean;
@@ -55,6 +57,23 @@ export function getEffectiveKitchenForSlot(
         }
     }
 
+    const dayActivities = getActivitiesForDate(config.attivitaProgrammate, date);
+    const hasHikeDay = dayActivities.some((a) => a.mealEffect === 'giornata_hike_zaino');
+    if (hasHikeDay) {
+        return {
+            kitchen: {
+                ...baseKitchen,
+                profile: baseKitchen.profile === 'senza_cottura' ? 'senza_cottura' : 'fornellino',
+                hasFrigo: false,
+                fuochiCount: Math.min(baseKitchen.fuochiCount, 1),
+                tempoMaxMin: baseKitchen.tempoMaxMin ? Math.min(baseKitchen.tempoMaxMin, 30) : 30,
+                attrezziConfermati: baseKitchen.attrezziConfermati.filter(
+                    (e) => e !== 'forno' && e !== 'microonde' && e !== 'friggitrice' && e !== 'congelatore' && e !== 'frigo'
+                ),
+            },
+        };
+    }
+
     return { kitchen: baseKitchen };
 }
 
@@ -62,14 +81,15 @@ function getCookingMethodCapability(kitchen: KitchenConfig): number {
     // 0: nessuna cottura, 1: fornellino, 2: un_fuoco, 3: due_fuochi, 4: forno
     if (kitchen.profile === 'senza_cottura') return 0;
     if (kitchen.profile === 'fornellino') return 1;
+    if (kitchen.attrezziConfermati.includes('forno')) return 4;
     if (kitchen.profile === 'angoli_squadriglia') {
         return kitchen.fuochiCount >= 2 ? 3 : 2;
     }
     if (kitchen.profile === 'cucina_campo') {
         return kitchen.fuochiCount >= 2 ? 3 : 2;
     }
-    // casa_attrezzata
-    return kitchen.attrezziConfermati.includes('forno') ? 4 : 3;
+    // casa_attrezzata senza forno confermato
+    return 3;
 }
 
 function getRecipeRequiredLevel(cottura: RecipeDefinition['cottura']): number {
@@ -133,6 +153,28 @@ export function evaluateRecipeCompatibility(params: {
 
     if (kitchen.divietoFuochi && recipe.attrezziRichiesti.includes('fuoco_legna')) {
         rejectionReasons.push('Richiede fuoco a legna ma è attivo il divieto fuochi.');
+    }
+
+    // 3b. Elettrodomestici espliciti (forno, microonde, friggitrice, congelatore, piastra/griglia, frullatore)
+    const explicitApplianceLabels: Partial<Record<KitchenEquipmentId, string>> = {
+        forno: 'il forno',
+        microonde: 'il microonde',
+        friggitrice: 'la friggitrice',
+        congelatore: 'il congelatore / freezer',
+        frullatore: 'il frullatore / mixer',
+    };
+    for (const eq of recipe.attrezziRichiesti) {
+        const label = explicitApplianceLabels[eq];
+        if (label && !kitchen.attrezziConfermati.includes(eq)) {
+            rejectionReasons.push(`Richiede ${label}, non confermato tra gli elettrodomestici.`);
+        }
+        if (
+            eq === 'piastra_griglia' &&
+            !kitchen.attrezziConfermati.includes('piastra_griglia') &&
+            !kitchen.attrezziConfermati.includes('padella')
+        ) {
+            rejectionReasons.push('Richiede una piastra/griglia o padella non confermata in cucina.');
+        }
     }
 
     // 4. Refrigerazione (Prova G: nessuna proposta che dipenda da frigo non disponibile/non confermato)

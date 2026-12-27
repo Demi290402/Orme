@@ -120,7 +120,7 @@ export function defaultKitchenForMode(branca: BrancaType, mode: CookingMode): Ca
         tempoMaxMin: null,
         cuochiCount: 2,
         attrezziConfermati: branca === 'L/C'
-            ? ['fornello', 'pentola_grande', 'padella', 'frigo', 'acqua_potabile']
+            ? ['fornello', 'forno', 'pentola_grande', 'padella', 'frigo', 'acqua_potabile']
             : ['fornellone', 'pentola_grande', 'padella', 'acqua_potabile'],
         inventarioLinks: [],
     };
@@ -279,6 +279,7 @@ export function createDefaultCambusaPlan(params: {
                 params.oraInizio || params.evento?.oraInizio,
                 params.oraFine || params.evento?.oraFine
             ),
+            attivitaProgrammate: [],
             cucina: kitchen,
             tappe,
             finestreSpesa,

@@ -146,35 +146,31 @@ test('Cambusa RLS: isolamento 7 ruoli + omonimo su tutte le tabelle e RPC', asyn
         });
         assert.ok(pendingGrantErr, 'Impossibile autorizzare membro non attivo');
 
-        // 4. Utente solo_spesa (memberA): accede a summary e lista spesa, MAI a cambusa_piani diretto né cambusa_vincoli_riservati
+        // 4. Condivisione Comunità Capi (memberA, stesso gruppo attivo 101):
+        //    accede in lettura e modifica a piano, vincoli anonimi e lista spesa (nessun branchismo),
+        //    ma resta completamente isolato dal gruppo 202.
         const { data: mSummaries, error: mSumErr } = await memberA.rpc('get_cambusa_accessible_summaries');
         assert.equal(mSumErr, null);
         assert.equal(mSummaries.length, 1);
-        assert.equal(mSummaries[0].caller_permesso, 'solo_spesa');
+        assert.equal(mSummaries[0].caller_permesso, 'gestore');
 
-        const { data: mDirectPlans } = await memberA.from('cambusa_piani').select('*');
-        assert.equal(mDirectPlans.length, 0, 'solo_spesa non deve leggere cambusa_piani direttamente');
+        const { data: mDirectPlans, error: mPlanErr } = await memberA.from('cambusa_piani').select('*');
+        assert.equal(mPlanErr, null);
+        assert.equal(mDirectPlans.length, 1, 'Ogni membro attivo della Co.Ca. del gruppo 101 vede le cambuse del gruppo');
+        assert.equal(mDirectPlans[0].id, PLAN_101);
 
-        const { data: mVincoli } = await memberA.from('cambusa_vincoli_riservati').select('*');
-        assert.equal(mVincoli.length, 0, 'solo_spesa non deve MAI vedere cambusa_vincoli_riservati');
+        const { data: mVincoli, error: mVincoliErr } = await memberA.from('cambusa_vincoli_riservati').select('*');
+        assert.equal(mVincoliErr, null);
+        assert.equal(mVincoli.length, 1, 'La Co.Ca. attiva accede ai vincoli anonimi del proprio gruppo');
 
-        const { error: mWriteVincoli } = await memberA.from('cambusa_vincoli_riservati').insert({
-            piano_id: PLAN_101,
-            group_id: '101',
-            vincoli: [],
-        });
-        assert.ok(mWriteVincoli, 'solo_spesa non può scrivere vincoli riservati');
+        const { error: mUpdatePlanErr } = await memberA
+            .from('cambusa_piani')
+            .update({ titolo: 'Campo Squadriglie Alfa 1 (aggiornato Co.Ca.)' })
+            .eq('id', PLAN_101);
+        assert.equal(mUpdatePlanErr, null, 'Ogni membro attivo Co.Ca. può modificare la cambusa del proprio gruppo');
 
-        const { error: mInsertSpesa } = await memberA.from('cambusa_spesa_righe').insert({
-            piano_id: PLAN_101,
-            group_id: '101',
-            chiave_riga: 'abusiva',
-            finestra_id: 'fin-1',
-            reparto: 'altro',
-            nome: 'Voce abusiva',
-            unita: 'pz',
-        });
-        assert.ok(mInsertSpesa, 'solo_spesa non può inserire nuove righe direttamente');
+        const { data: mCrossPlans } = await memberA.from('cambusa_piani').select('*').eq('id', PLAN_202);
+        assert.equal(mCrossPlans?.length || 0, 0, 'memberA (101) non deve MAI vedere piani del gruppo 202');
 
         const { data: mRows, error: mRowsErr } = await memberA.from('cambusa_spesa_righe').select('*').eq('piano_id', PLAN_101);
         assert.equal(mRowsErr, null);

@@ -1,6 +1,7 @@
 import { useState, FormEvent } from 'react';
-import { X, Plus, Trash2, ChefHat } from 'lucide-react';
+import { X, Plus, Trash2, ChefHat, Award, Sparkles, Check } from 'lucide-react';
 import { INGREDIENT_CATALOG } from '@/lib/cambusa/ingredients';
+import { SPECIALITA_CUOCO_TEMPLATES, SpecialitaCuocoTemplate } from '@/lib/cambusa/activities';
 import {
     CookingMethod,
     KitchenEquipmentId,
@@ -12,10 +13,20 @@ import {
 } from '@/lib/cambusa/types';
 import { cn } from '@/lib/utils';
 
+export interface AssignableMealSlotOption {
+    slotId: string;
+    date: string;
+    meal: MealType;
+    label: string;
+}
+
 interface GroupRecipeModalProps {
+    mode?: 'gruppo' | 'specialita';
     initialRecipe?: RecipeDefinition;
+    availableSlots?: AssignableMealSlotOption[];
+    defaultSlotId?: string;
     onClose: () => void;
-    onSave: (recipe: RecipeDefinition) => Promise<void> | void;
+    onSave: (recipe: RecipeDefinition, assignedSlotId?: string) => Promise<void> | void;
 }
 
 const MEAL_OPTIONS: Array<{ id: MealType; label: string }> = [
@@ -39,28 +50,58 @@ const CATEGORY_OPTIONS: Array<{ id: RecipeCategory; label: string }> = [
 const COOKING_OPTIONS: Array<{ id: CookingMethod; label: string }> = [
     { id: 'nessuna', label: 'Nessuna cottura' },
     { id: 'fornellino', label: 'Fornellino singolo' },
-    { id: 'un_fuoco', label: 'Un fuoco / pentola unica' },
+    { id: 'un_fuoco', label: 'Un fuoco / padella' },
     { id: 'due_fuochi', label: 'Due fuochi' },
     { id: 'forno', label: 'Forno' },
 ];
 
-export function GroupRecipeModal({ initialRecipe, onClose, onSave }: GroupRecipeModalProps) {
+const EXTRA_APPLIANCE_OPTIONS: Array<{ id: KitchenEquipmentId; label: string }> = [
+    { id: 'forno', label: 'Forno' },
+    { id: 'piastra_griglia', label: 'Piastra / Griglia' },
+    { id: 'friggitrice', label: 'Friggitrice' },
+    { id: 'microonde', label: 'Microonde' },
+    { id: 'frullatore', label: 'Frullatore / Mixer' },
+    { id: 'congelatore', label: 'Freezer' },
+];
+
+export function GroupRecipeModal({
+    mode = 'gruppo',
+    initialRecipe,
+    availableSlots = [],
+    defaultSlotId,
+    onClose,
+    onSave,
+}: GroupRecipeModalProps) {
+    const isSpecialita = mode === 'specialita' || Boolean(initialRecipe?.isSpecialitaCuoco);
+
+    const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
+    const [assignedSlotId, setAssignedSlotId] = useState<string>(
+        defaultSlotId || availableSlots[0]?.slotId || ''
+    );
     const [nome, setNome] = useState(initialRecipe?.nome || '');
+    const [propostoDa, setPropostoDa] = useState(initialRecipe?.propostoDa || '');
     const [descrizioneBreve, setDescrizioneBreve] = useState(initialRecipe?.descrizioneBreve || '');
-    const [categoria, setCategoria] = useState<RecipeCategory>(initialRecipe?.categoria || 'primo');
+    const [categoria, setCategoria] = useState<RecipeCategory>(
+        initialRecipe?.categoria || (isSpecialita ? 'colazione' : 'primo')
+    );
     const [momentiAdatti, setMomentiAdatti] = useState<MealType[]>(
-        initialRecipe?.momentiAdatti || ['pranzo', 'cena']
+        initialRecipe?.momentiAdatti || (isSpecialita ? ['colazione', 'merenda'] : ['pranzo', 'cena'])
     );
     const [resaBasePorzioni, setResaBasePorzioni] = useState(initialRecipe?.resaBasePorzioni || 10);
     const [tempoPrepMin, setTempoPrepMin] = useState(initialRecipe?.tempoPrepMin || 15);
     const [tempoCotturaMin, setTempoCotturaMin] = useState(initialRecipe?.tempoCotturaMin || 15);
     const [cottura, setCottura] = useState<CookingMethod>(initialRecipe?.cottura || 'un_fuoco');
+    const [extraAppliances, setExtraAppliances] = useState<KitchenEquipmentId[]>(
+        initialRecipe?.attrezziRichiesti?.filter((eq) =>
+            EXTRA_APPLIANCE_OPTIONS.some((opt) => opt.id === eq)
+        ) || []
+    );
     const [trasportabile, setTrasportabile] = useState(initialRecipe?.trasportabile ?? false);
     const [conservazione, setConservazione] = useState<'ambiente' | 'fresco_breve' | 'frigo'>(
         initialRecipe?.conservazione || 'ambiente'
     );
     const [richiedeAcquaPotabile, setRichiedeAcquaPotabile] = useState(
-        initialRecipe?.richiedeAcquaPotabile ?? true
+        initialRecipe?.richiedeAcquaPotabile ?? false
     );
     const [ingredienti, setIngredienti] = useState<RecipeIngredient[]>(
         initialRecipe?.ingredienti && initialRecipe.ingredienti.length > 0
@@ -80,9 +121,33 @@ export function GroupRecipeModal({ initialRecipe, onClose, onSave }: GroupRecipe
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    const applyTemplate = (tpl: SpecialitaCuocoTemplate) => {
+        setActiveTemplateId(tpl.id);
+        setNome(tpl.nomeDefault);
+        setDescrizioneBreve(tpl.descrizione);
+        setCategoria(tpl.categoria);
+        setMomentiAdatti(tpl.momentiAdatti);
+        setResaBasePorzioni(tpl.resaBasePorzioni);
+        setCottura(tpl.cottura);
+        setConservazione(tpl.conservazione);
+        setTempoPrepMin(tpl.tempoPrepMin);
+        setTempoCotturaMin(tpl.tempoCotturaMin);
+        setExtraAppliances(
+            tpl.attrezziRichiesti.filter((eq) => EXTRA_APPLIANCE_OPTIONS.some((opt) => opt.id === eq))
+        );
+        setIngredienti(tpl.ingredienti.map((ing) => ({ ...ing })));
+        setPassaggiText(tpl.passaggi.join('\n'));
+    };
+
     const toggleMeal = (m: MealType) => {
         setMomentiAdatti((prev) =>
             prev.includes(m) ? (prev.length > 1 ? prev.filter((x) => x !== m) : prev) : [...prev, m]
+        );
+    };
+
+    const toggleExtraAppliance = (eq: KitchenEquipmentId) => {
+        setExtraAppliances((prev) =>
+            prev.includes(eq) ? prev.filter((x) => x !== eq) : [...prev, eq]
         );
     };
 
@@ -134,20 +199,32 @@ export function GroupRecipeModal({ initialRecipe, onClose, onSave }: GroupRecipe
         setError(null);
         setSaving(true);
         try {
-            const equipment: KitchenEquipmentId[] =
+            const baseEquipment: KitchenEquipmentId[] =
                 cottura === 'nessuna'
                     ? []
                     : cottura === 'fornellino'
                     ? ['fornello', 'pentola_grande']
-                    : ['fornellone', 'pentola_grande', 'acqua_potabile'];
+                    : cottura === 'forno'
+                    ? ['forno']
+                    : ['fornello', 'padella'];
+            const equipment = Array.from(new Set([...baseEquipment, ...extraAppliances]));
+
+            // Assicura che il momento dello slot selezionato sia incluso in momentiAdatti
+            const targetSlotObj = availableSlots.find((s) => s.slotId === assignedSlotId);
+            const finalMeals =
+                targetSlotObj && !momentiAdatti.includes(targetSlotObj.meal)
+                    ? [...momentiAdatti, targetSlotObj.meal]
+                    : momentiAdatti;
 
             const recipe: RecipeDefinition = {
                 id: initialRecipe?.id || crypto.randomUUID(),
                 version: (initialRecipe?.version || 0) + 1,
                 nome: nome.trim(),
-                descrizioneBreve: descrizioneBreve.trim() || 'Ricetta condivisa del gruppo scout',
+                descrizioneBreve:
+                    descrizioneBreve.trim() ||
+                    (isSpecialita ? 'Ricetta proposta per specialità di cucina' : 'Ricetta condivisa del gruppo scout'),
                 categoria,
-                momentiAdatti,
+                momentiAdatti: finalMeals,
                 resaBasePorzioni: Math.max(1, resaBasePorzioni),
                 ingredienti: validIngredients,
                 passaggi: passaggiText
@@ -156,26 +233,30 @@ export function GroupRecipeModal({ initialRecipe, onClose, onSave }: GroupRecipe
                     .filter(Boolean),
                 tempoPrepMin: Math.max(1, tempoPrepMin),
                 tempoCotturaMin: cottura === 'nessuna' ? 0 : Math.max(0, tempoCotturaMin),
-                maxPorzioniPerLotto: 35,
+                maxPorzioniPerLotto: 45,
                 cottura,
                 unaPentola: cottura === 'fornellino' || cottura === 'un_fuoco',
                 attrezziRichiesti: equipment,
-                acquaPreparazioneMlPerPorzione: cottura === 'un_fuoco' ? 400 : 100,
+                acquaPreparazioneMlPerPorzione: richiedeAcquaPotabile ? 250 : 0,
                 trasportabile,
                 conservazione,
                 richiedeAcquaPotabile,
                 svgMotif:
                     categoria === 'colazione'
                         ? 'colazione'
+                        : categoria === 'spuntino'
+                        ? 'dolce'
                         : categoria === 'pranzo_al_sacco'
                         ? 'panino'
                         : categoria === 'contorno'
                         ? 'insalata'
                         : 'pasta',
                 isGroupRecipe: true,
+                isSpecialitaCuoco: isSpecialita || undefined,
+                propostoDa: isSpecialita && propostoDa.trim() ? propostoDa.trim() : undefined,
             };
 
-            await onSave(recipe);
+            await onSave(recipe, assignedSlotId || undefined);
             onClose();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Impossibile salvare la ricetta.');
@@ -196,26 +277,74 @@ export function GroupRecipeModal({ initialRecipe, onClose, onSave }: GroupRecipe
             <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-5">
                 <div className="flex items-start justify-between gap-3">
                     <div>
-                        <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-scout-green-dark dark:text-emerald-300">
-                            <ChefHat size={15} aria-hidden="true" />
-                            <span>Ricetta del gruppo</span>
+                        <div
+                            className={cn(
+                                'inline-flex items-center gap-1.5 text-xs font-extrabold',
+                                isSpecialita
+                                    ? 'text-amber-700 dark:text-amber-300'
+                                    : 'text-scout-green-dark dark:text-emerald-300'
+                            )}
+                        >
+                            {isSpecialita ? (
+                                <Award size={15} aria-hidden="true" />
+                            ) : (
+                                <ChefHat size={15} aria-hidden="true" />
+                            )}
+                            <span>{isSpecialita ? 'Prova di Specialità Cuoco' : 'Ricetta del gruppo'}</span>
                         </div>
                         <h2 id="group-recipe-modal-title" className="text-xl font-black text-gray-900 dark:text-white mt-0.5">
-                            {initialRecipe ? 'Modifica ricetta del gruppo' : 'Nuova ricetta del gruppo'}
+                            {isSpecialita
+                                ? 'Inserisci ricetta proposta dai ragazzi'
+                                : initialRecipe
+                                ? 'Modifica ricetta del gruppo'
+                                : 'Nuova ricetta del gruppo'}
                         </h2>
                         <p className="text-xs text-gray-600 dark:text-gray-300">
-                            Usa ingredienti dal catalogo base per mantenere calcolo porzioni, allergeni e lista spesa automatici.
+                            {isSpecialita
+                                ? 'La ricetta verrà fissata sul pasto scelto e tutti gli ingredienti verranno scalati in automatico nella lista della spesa.'
+                                : 'Usa ingredienti dal catalogo base per mantenere calcolo porzioni, allergeni e lista spesa automatici.'}
                         </p>
                     </div>
                     <button
                         type="button"
                         onClick={onClose}
-                        className="min-w-[44px] min-h-[44px] rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer shrink-0"
                         aria-label="Chiudi finestra ricetta"
                     >
                         <X size={18} />
                     </button>
                 </div>
+
+                {/* Modelli rapidi Specialità Cuoco (Gestalt: scelta in 1 tocco) */}
+                {isSpecialita && (
+                    <div className="rounded-2xl bg-[#FAF8F4] dark:bg-gray-900/60 border border-amber-200/80 dark:border-amber-800/50 p-3.5 space-y-2.5">
+                        <p className="text-xs font-extrabold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                            <Sparkles size={14} aria-hidden="true" />
+                            <span>Scegli una base rapida o personalizza tutto sotto:</span>
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            {SPECIALITA_CUOCO_TEMPLATES.map((tpl) => {
+                                const selected = activeTemplateId === tpl.id;
+                                return (
+                                    <button
+                                        key={tpl.id}
+                                        type="button"
+                                        onClick={() => applyTemplate(tpl)}
+                                        className={cn(
+                                            'min-h-[40px] px-3 rounded-xl text-xs font-extrabold border transition-colors inline-flex items-center gap-1.5 cursor-pointer',
+                                            selected
+                                                ? 'bg-amber-600 text-white border-amber-600'
+                                                : 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-amber-200 dark:border-gray-700 hover:border-amber-400'
+                                        )}
+                                    >
+                                        {selected && <Check size={13} strokeWidth={3} aria-hidden="true" />}
+                                        <span>{tpl.label}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
 
                 {error && (
                     <div className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 px-3.5 py-2.5 text-xs font-bold text-red-700 dark:text-red-300">
@@ -224,6 +353,25 @@ export function GroupRecipeModal({ initialRecipe, onClose, onSave }: GroupRecipe
                 )}
 
                 <form onSubmit={handleSubmit} className="space-y-4">
+                    {isSpecialita && availableSlots.length > 0 && (
+                        <label className="block space-y-1">
+                            <span className="text-xs font-bold text-gray-700 dark:text-gray-200">
+                                Pasto del menu dedicato a questa specialità
+                            </span>
+                            <select
+                                value={assignedSlotId}
+                                onChange={(e) => setAssignedSlotId(e.target.value)}
+                                className="w-full min-h-[44px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-gray-900 text-sm font-bold text-gray-900 dark:text-white"
+                            >
+                                {availableSlots.map((slot) => (
+                                    <option key={slot.slotId} value={slot.slotId}>
+                                        {slot.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <label className="block space-y-1 sm:col-span-2">
                             <span className="text-xs font-bold text-gray-700 dark:text-gray-200">Nome piatto *</span>
@@ -232,10 +380,29 @@ export function GroupRecipeModal({ initialRecipe, onClose, onSave }: GroupRecipe
                                 required
                                 value={nome}
                                 onChange={(e) => setNome(e.target.value)}
-                                placeholder="Es. Pasta al ragù di lenticchie del Branco"
+                                placeholder={
+                                    isSpecialita
+                                        ? 'Es. Pancake per la colazione (Specialità Cuoco)'
+                                        : 'Es. Pasta al ragù di lenticchie del Branco'
+                                }
                                 className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-gray-900 dark:text-white"
                             />
                         </label>
+
+                        {isSpecialita && (
+                            <label className="block space-y-1 sm:col-span-2">
+                                <span className="text-xs font-bold text-gray-700 dark:text-gray-200">
+                                    Etichetta proposta (opzionale — usa solo nome di caccia o squadriglia, mai cognomi)
+                                </span>
+                                <input
+                                    type="text"
+                                    value={propostoDa}
+                                    onChange={(e) => setPropostoDa(e.target.value)}
+                                    placeholder="Es. Sestiglia Rossi / Sq. Aquile"
+                                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-gray-900 dark:text-white"
+                                />
+                            </label>
+                        )}
 
                         <label className="block space-y-1">
                             <span className="text-xs font-bold text-gray-700 dark:text-gray-200">Categoria</span>
@@ -333,6 +500,31 @@ export function GroupRecipeModal({ initialRecipe, onClose, onSave }: GroupRecipe
                         </label>
                     </div>
 
+                    {/* Elettrodomestici richiesti opzionali */}
+                    <div className="space-y-1.5">
+                        <span className="text-xs font-bold text-gray-700 dark:text-gray-200">
+                            Elettrodomestici richiesti (opzionale)
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                            {EXTRA_APPLIANCE_OPTIONS.map((opt) => (
+                                <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => toggleExtraAppliance(opt.id)}
+                                    aria-pressed={extraAppliances.includes(opt.id)}
+                                    className={cn(
+                                        'min-h-[38px] px-2.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer',
+                                        extraAppliances.includes(opt.id)
+                                            ? 'bg-sky-600 text-white border-sky-600'
+                                            : 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200'
+                                    )}
+                                >
+                                    {opt.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
                     <div className="flex flex-wrap gap-3">
                         <label className="inline-flex items-center gap-2 min-h-[44px] px-3 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-800 dark:text-gray-200 cursor-pointer">
                             <input
@@ -416,17 +608,6 @@ export function GroupRecipeModal({ initialRecipe, onClose, onSave }: GroupRecipe
                     </div>
 
                     <label className="block space-y-1">
-                        <span className="text-xs font-bold text-gray-700 dark:text-gray-200">Descrizione breve (opzionale)</span>
-                        <input
-                            type="text"
-                            value={descrizioneBreve}
-                            onChange={(e) => setDescrizioneBreve(e.target.value)}
-                            placeholder="Es. Piatto caldo semplice per la prima sera"
-                            className="w-full min-h-[44px] px-3.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-gray-900 dark:text-white"
-                        />
-                    </label>
-
-                    <label className="block space-y-1">
                         <span className="text-xs font-bold text-gray-700 dark:text-gray-200">Passaggi al campo (uno per riga)</span>
                         <textarea
                             rows={3}
@@ -447,9 +628,18 @@ export function GroupRecipeModal({ initialRecipe, onClose, onSave }: GroupRecipe
                         <button
                             type="submit"
                             disabled={saving}
-                            className="min-h-[44px] px-5 rounded-xl bg-scout-green hover:bg-scout-green-dark disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
+                            className={cn(
+                                'min-h-[44px] px-5 rounded-xl disabled:opacity-60 text-white text-sm font-bold cursor-pointer',
+                                isSpecialita
+                                    ? 'bg-amber-600 hover:bg-amber-700'
+                                    : 'bg-scout-green hover:bg-scout-green-dark'
+                            )}
                         >
-                            {saving ? 'Salvataggio...' : 'Salva ricetta'}
+                            {saving
+                                ? 'Salvataggio...'
+                                : isSpecialita
+                                ? 'Fissa nel menu (Specialità)'
+                                : 'Salva ricetta'}
                         </button>
                     </div>
                 </form>
