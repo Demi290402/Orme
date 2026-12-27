@@ -138,6 +138,20 @@ interface DbSpesaRow {
     last_op_id: string | null;
 }
 
+function extractErrorMessage(err: unknown, fallback: string): string {
+    if (err instanceof Error && err.message) return err.message;
+    if (err && typeof err === 'object') {
+        const rec = err as { message?: unknown; details?: unknown; code?: unknown };
+        const msg = typeof rec.message === 'string' && rec.message.trim() ? rec.message.trim() : '';
+        const details = typeof rec.details === 'string' && rec.details.trim() ? rec.details.trim() : '';
+        const code = typeof rec.code === 'string' && rec.code.trim() ? rec.code.trim() : '';
+        if (msg) {
+            return code ? `${msg} (${code})` : details ? `${msg}: ${details}` : msg;
+        }
+    }
+    return fallback;
+}
+
 function mapSpesaRowsToStateMap(rows: DbSpesaRow[]): Record<string, PersistedShoppingRowState> {
     const out: Record<string, PersistedShoppingRowState> = {};
     for (const r of rows) {
@@ -526,44 +540,65 @@ export async function saveCambusaPlan(
         }
 
         const activeKeys = new Set(summary.items.map((i) => i.chiaveRiga));
+        const staleIds: string[] = [];
         for (const [k, er] of existingMap.entries()) {
             // Rimuovi solo righe non ancora acquistate che non servono più
             if (!activeKeys.has(k) && !er.preso && er.qty === 0) {
-                await supabase.from('cambusa_spesa_righe').delete().eq('id', er.id);
+                staleIds.push(er.id);
             }
+        }
+        if (staleIds.length > 0) {
+            const { error: delErr } = await supabase
+                .from('cambusa_spesa_righe')
+                .delete()
+                .in('id', staleIds)
+                .eq('piano_id', plan.id)
+                .eq('group_id', groupId);
+            if (delErr) throw delErr;
         }
 
         if (summary.items.length > 0) {
-            const upserts = summary.items.map((it) => ({
-                ...(existingMap.get(it.chiaveRiga)?.id ? { id: existingMap.get(it.chiaveRiga)!.id } : {}),
+            // Deduplica per chiaveRiga (evita 21000 ON CONFLICT DO UPDATE duplicate row)
+            // e omette `id` da TUTTI gli oggetti per garantire chiavi identiche su PostgREST (evita PGRST102)
+            // preservando automaticamente l'`id` esistente su ON CONFLICT (piano_id, chiave_riga) DO UPDATE.
+            const dedupedItems = Array.from(
+                new Map(summary.items.map((it) => [it.chiaveRiga, it])).values()
+            );
+            const upserts = dedupedItems.map((it) => ({
                 piano_id: plan.id,
                 group_id: groupId,
                 chiave_riga: it.chiaveRiga,
                 finestra_id: it.finestraId,
-                negozio_id: it.negozioId,
+                negozio_id: it.negozioId || null,
                 reparto: it.reparto,
-                ingrediente_id: it.ingredienteId,
-                nome: it.nome,
-                is_manuale: it.isManuale,
-                is_non_alimentare: it.isNonFood,
+                ingrediente_id: it.ingredienteId || null,
+                nome: it.nome.trim() || 'Articolo',
+                is_manuale: Boolean(it.isManuale),
+                is_non_alimentare: Boolean(it.isNonFood),
                 unita: it.unita,
-                fabbisogno_lordo: it.fabbisognoLordo,
-                dispensa_allocata: it.dispensaAllocata,
-                fabbisogno_netto: it.fabbisognoNetto,
-                formato_contenuto: it.formatoScelto?.contenutoUtile || null,
+                fabbisogno_lordo: Math.max(0, Number(it.fabbisognoLordo) || 0),
+                dispensa_allocata: Math.max(0, Number(it.dispensaAllocata) || 0),
+                fabbisogno_netto: Math.max(0, Number(it.fabbisognoNetto) || 0),
+                formato_contenuto:
+                    it.formatoScelto?.contenutoUtile && it.formatoScelto.contenutoUtile > 0
+                        ? it.formatoScelto.contenutoUtile
+                        : null,
                 formato_unita: it.formatoScelto?.unitaContenuto || null,
                 formato_label: it.formatoScelto?.label || null,
-                confezioni_richieste: it.confezioniRichieste,
-                quantita_presa_confezioni: it.quantitaPresaConfezioni,
-                quantita_presa_unita: it.quantitaPresaUnita,
-                preso: it.preso,
+                confezioni_richieste: Math.max(0, Math.round(Number(it.confezioniRichieste) || 0)),
+                quantita_presa_confezioni: Math.max(0, Math.round(Number(it.quantitaPresaConfezioni) || 0)),
+                quantita_presa_unita: Math.max(0, Number(it.quantitaPresaUnita) || 0),
+                preso: Boolean(it.preso),
                 stato_riga: it.statoRiga,
-                prezzo_unitario_centesimi: it.prezzoUnitarioCentesimi,
+                prezzo_unitario_centesimi:
+                    it.prezzoUnitarioCentesimi !== null && it.prezzoUnitarioCentesimi !== undefined
+                        ? Math.max(0, Math.round(Number(it.prezzoUnitarioCentesimi)))
+                        : null,
                 prezzo_origine: it.prezzoOrigine,
-                requisiti_prodotto: it.requisitiProdotto,
-                verifica_etichetta_richiesta: it.verificaEtichettaRichiesta,
-                verifica_etichetta_fatta: it.verificaEtichettaFatta,
-                destinazioni: it.destinazioni,
+                requisiti_prodotto: Array.isArray(it.requisitiProdotto) ? it.requisitiProdotto : [],
+                verifica_etichetta_richiesta: Boolean(it.verificaEtichettaRichiesta),
+                verifica_etichetta_fatta: Boolean(it.verificaEtichettaFatta),
+                destinazioni: Array.isArray(it.destinazioni) ? it.destinazioni : [],
                 updated_by: currentUser.id,
             }));
 
@@ -599,7 +634,7 @@ export async function saveCambusaPlan(
     } catch (err) {
         return {
             ok: false,
-            error: err instanceof Error ? err.message : 'Errore durante il salvataggio della cambusa.',
+            error: extractErrorMessage(err, 'Errore durante il salvataggio della cambusa.'),
         };
     }
 }

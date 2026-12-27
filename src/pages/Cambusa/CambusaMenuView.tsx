@@ -50,7 +50,7 @@ interface CambusaMenuViewProps {
     customRecipes: RecipeDefinition[];
     priceMemory: GroupPriceMemoryItem[];
     isOfflineView: boolean;
-    onSavePlan: (nextPlan: CambusaPlan) => Promise<void>;
+    onSavePlan: (nextPlan: CambusaPlan) => Promise<boolean | void>;
     onSaveCustomRecipe: (recipe: RecipeDefinition) => Promise<RecipeDefinition | null>;
 }
 
@@ -129,12 +129,7 @@ export function CambusaMenuView({
     ) => {
         setBusy(true);
         try {
-            if (undoLabel) {
-                setUndoSnapshot({
-                    label: undoLabel,
-                    assignments: plan.configurazione.menuAssignments,
-                });
-            }
+            const previousAssignments = plan.configurazione.menuAssignments;
             const updated: CambusaPlan = {
                 ...plan,
                 stato: plan.stato === 'bozza' && plan.vincoliRiservati.verificaStaffStato === 'confermata'
@@ -146,7 +141,13 @@ export function CambusaMenuView({
                     menuAssignments: nextAssignments,
                 },
             };
-            await onSavePlan(updated);
+            const ok = await onSavePlan(updated);
+            if (ok !== false && undoLabel) {
+                setUndoSnapshot({
+                    label: undoLabel,
+                    assignments: previousAssignments,
+                });
+            }
         } finally {
             setBusy(false);
         }

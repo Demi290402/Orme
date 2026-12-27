@@ -185,14 +185,16 @@ export function CambusaPlanShell({ activeTab }: { activeTab: TabKey }) {
         });
     }, [plan, summary, callerPermesso, printDocContent, customRecipes]);
 
-    const handleSavePlan = async (nextPlan: CambusaPlan) => {
+    const handleSavePlan = async (nextPlan: CambusaPlan): Promise<boolean> => {
         setSaveError(null);
         const nextSummary = calculateShoppingSummary(nextPlan, customRecipes, priceMemory);
         const res = await saveCambusaPlan(nextPlan, nextSummary);
         if (res.ok) {
             setPlan(res.plan);
+            return true;
         } else {
             setSaveError(res.error);
+            return false;
         }
     };
 

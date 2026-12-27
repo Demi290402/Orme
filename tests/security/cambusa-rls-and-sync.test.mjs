@@ -233,6 +233,42 @@ test('Cambusa Sync RPC: idempotenza op_id e rilevamento conflitto revisione', as
         assert.equal(resConf.status, 'conflict');
         assert.equal(resConf.serverRow.riga_revisione, 2);
         assert.equal(resConf.serverRow.preso, true);
+
+        // 4. Regressione PostgREST PGRST102: upsert misto (riga esistente + nuova riga senza `id`)
+        //    deve riuscire con chiavi uniformi e preservare l'`id` della riga esistente,
+        //    mentre un batch con chiavi non uniformi deve essere rifiutato (PGRST102).
+        const { error: badMixErr } = await adminA
+            .from('cambusa_spesa_righe')
+            .upsert(
+                [
+                    { id: RIGA_101_1, piano_id: PLAN_101, group_id: '101', chiave_riga: 'fin-1::pasta_corta::base::comune', finestra_id: 'fin-1', reparto: 'Dispensa', nome: 'Pasta', unita: 'g' },
+                    { piano_id: PLAN_101, group_id: '101', chiave_riga: 'fin-1::pastina_brodo::base::comune', finestra_id: 'fin-1', reparto: 'Dispensa', nome: 'Pastina', unita: 'g' },
+                ],
+                { onConflict: 'piano_id,chiave_riga' }
+            );
+        assert.ok(badMixErr, 'PostgREST deve rifiutare batch upsert con chiavi eterogenee (PGRST102)');
+
+        const { data: existingBefore } = await adminA
+            .from('cambusa_spesa_righe')
+            .select('id, chiave_riga')
+            .eq('id', RIGA_101_1)
+            .single();
+        assert.ok(existingBefore?.chiave_riga);
+
+        const { data: okMixRows, error: okMixErr } = await adminA
+            .from('cambusa_spesa_righe')
+            .upsert(
+                [
+                    { piano_id: PLAN_101, group_id: '101', chiave_riga: existingBefore.chiave_riga, finestra_id: 'fin-1', reparto: 'Dispensa', nome: 'Pasta aggiornata', unita: 'g' },
+                    { piano_id: PLAN_101, group_id: '101', chiave_riga: 'fin-1::pastina_brodo::base::comune', finestra_id: 'fin-1', reparto: 'Dispensa', nome: 'Pastina per brodo', unita: 'g' },
+                ],
+                { onConflict: 'piano_id,chiave_riga' }
+            )
+            .select('*');
+        assert.equal(okMixErr, null, `Upsert uniforme senza id deve riuscire: ${okMixErr?.message}`);
+        assert.equal(okMixRows.length, 2);
+        const keptRow = okMixRows.find((r) => r.chiave_riga === existingBefore.chiave_riga);
+        assert.equal(keptRow.id, RIGA_101_1, 'La riga esistente deve mantenere il proprio ID persistente');
     } finally {
         await srv.close();
     }

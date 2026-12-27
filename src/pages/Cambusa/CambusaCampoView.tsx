@@ -43,7 +43,7 @@ interface CambusaCampoViewProps {
     priceMemory: GroupPriceMemoryItem[];
     isOfflineView: boolean;
     onOpenPrintModal: (scope: ShareScope, unitId?: string) => void;
-    onSavePlan: (nextPlan: CambusaPlan) => Promise<void>;
+    onSavePlan: (nextPlan: CambusaPlan) => Promise<boolean | void>;
 }
 
 const MEAL_NAMES: Record<MealType, string> = {

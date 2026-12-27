@@ -45,7 +45,7 @@ interface CambusaSpesaViewProps {
     hasOfflineCopy: boolean;
     pendingOpsCount: number;
     syncConflicts: CambusaSyncConflict[];
-    onSavePlan: (nextPlan: CambusaPlan) => Promise<void>;
+    onSavePlan: (nextPlan: CambusaPlan) => Promise<boolean | void>;
     onRowStateChange: (chiaveRiga: string, state: PersistedShoppingRowState) => void;
     onConflictResolved: (opId: string) => void;
     onOfflineCopyChange: (enabled: boolean) => void;

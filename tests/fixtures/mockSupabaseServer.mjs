@@ -2073,6 +2073,17 @@ export function createMockSupabaseServer(initialConfig = {}) {
                                 return sendJson(res, 403, { code: '42501', message: 'Collaboratore non attivo o di altro gruppo' });
                             }
                         }
+                        if (items.length > 1) {
+                            const refKeys = Object.keys(items[0]).sort().join(',');
+                            for (const item of items.slice(1)) {
+                                if (Object.keys(item).sort().join(',') !== refKeys) {
+                                    return sendJson(res, 400, {
+                                        code: 'PGRST102',
+                                        message: 'All object keys must match',
+                                    });
+                                }
+                            }
+                        }
                         const conflictCols = (url.searchParams.get('on_conflict') || '')
                             .split(',')
                             .map((s) => s.trim())
@@ -2182,6 +2193,17 @@ export function createMockSupabaseServer(initialConfig = {}) {
                                 return sendJson(res, 403, { code: '42501', message: 'Gestore permission required to insert spesa rows' });
                             }
                         }
+                        if (items.length > 1) {
+                            const refKeys = Object.keys(items[0]).sort().join(',');
+                            for (const item of items.slice(1)) {
+                                if (Object.keys(item).sort().join(',') !== refKeys) {
+                                    return sendJson(res, 400, {
+                                        code: 'PGRST102',
+                                        message: 'All object keys must match',
+                                    });
+                                }
+                            }
+                        }
                         const conflictCols = (url.searchParams.get('on_conflict') || '')
                             .split(',')
                             .map((s) => s.trim())
@@ -2237,6 +2259,17 @@ export function createMockSupabaseServer(initialConfig = {}) {
                         for (const item of items) {
                             if (String(item.group_id) !== String(caller.group_id)) {
                                 return sendJson(res, 403, { code: '42501', message: `Cross-tenant insert denied on ${table}` });
+                            }
+                        }
+                        if (items.length > 1) {
+                            const refKeys = Object.keys(items[0]).sort().join(',');
+                            for (const item of items.slice(1)) {
+                                if (Object.keys(item).sort().join(',') !== refKeys) {
+                                    return sendJson(res, 400, {
+                                        code: 'PGRST102',
+                                        message: 'All object keys must match',
+                                    });
+                                }
                             }
                         }
                         const conflictCols = (url.searchParams.get('on_conflict') || '')
