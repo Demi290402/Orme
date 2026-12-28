@@ -2,6 +2,7 @@ export * from './types';
 export * from './activities';
 export * from './dates';
 export * from './ingredients';
+export * from './ingredientMatcher';
 export * from './catalog';
 export * from './attendance';
 export * from './compatibility';

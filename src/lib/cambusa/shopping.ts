@@ -113,11 +113,27 @@ function resolveRecipe(
     return snapshot || customMap.get(recipeId) || getRecipeById(recipeId);
 }
 
-function buildLotProductRequirements(lot: DietaryLot, ing: IngredientCatalogItem | undefined): {
+function buildLotProductRequirements(
+    lot: DietaryLot,
+    ing: IngredientCatalogItem | undefined,
+    customName?: string,
+    hasPlanMandatoryAllergens?: boolean
+): {
     tags: string[];
     needsLabelCheck: boolean;
 } {
-    if (lot.isBase || !ing) return { tags: [], needsLabelCheck: false };
+    if (!ing) {
+        if (!lot.isBase || hasPlanMandatoryAllergens) {
+            const lbl = customName || 'ingrediente personalizzato';
+            const tags = [`Verifica etichetta allergeni su ${lbl}`];
+            if (!lot.isBase && lot.requiresSeparatePrep) {
+                tags.push(`Lotto separato: ${lot.label}`);
+            }
+            return { tags, needsLabelCheck: true };
+        }
+        return { tags: [], needsLabelCheck: false };
+    }
+    if (lot.isBase) return { tags: [], needsLabelCheck: false };
     const tags: string[] = [];
     let needsLabelCheck = false;
 
@@ -184,6 +200,9 @@ export function calculateShoppingSummary(
 
     const slotById = new Map<string, MealSlotConfig>(config.pasti.map((s) => [s.id, s]));
     const marginMultiplier = 1 + Math.max(0, config.marginPercent || 0) / 100;
+    const hasPlanMandatoryAllergens = (plan.vincoliRiservati?.vincoli || []).some(
+        (v) => v.count > 0 && v.severity !== 'preferenza' && (v.allergenIds?.length || 0) > 0
+    );
 
     // 1. Raccolta fabbisogni grezzi da tutte le assegnazioni menu
     const rawDemands: RawDemandRecord[] = [];
@@ -228,6 +247,53 @@ export function calculateShoppingSummary(
                 for (const ri of recipe.ingredienti) {
                     const ing = getIngredientById(ri.ingredientId);
                     const ingName = ri.nomeLibero || ing?.nome || ri.ingredientId;
+                    const resolvedDept = ri.repartoLibero || ing?.reparto || 'Dispensa';
+                    const segregatedLotKey = !lot.isBase && lot.requiresSeparatePrep ? lot.lotKey : 'comune';
+                    const segregatedLotLabel = !lot.isBase && lot.requiresSeparatePrep ? lot.label : 'Uso comune';
+                    const reqMeta = buildLotProductRequirements(
+                        lot,
+                        ing,
+                        ingName,
+                        hasPlanMandatoryAllergens
+                    );
+
+                    // Caso speciale: ingrediente espresso come "q.b." (sale, spezie, aromi, odori)
+                    if (ri.unita === 'qb') {
+                        const qbTargetUnit: UnitType = ing ? ing.unitaBase : 'qb';
+                        const qbAmount = ing ? 0.1 : 1;
+                        rawDemands.push({
+                            finestraId: windowForMeal.id,
+                            finestraLabel: windowForMeal.label,
+                            finestraDate: windowForMeal.date,
+                            ingredienteId: ri.ingredientId,
+                            nome: ingName,
+                            reparto: resolvedDept,
+                            unita: qbTargetUnit,
+                            statoMateriaPrima: ri.statoMateriaPrima,
+                            lotKey: segregatedLotKey,
+                            lotLabel: segregatedLotLabel,
+                            requiresSeparatePrep: segregatedLotKey !== 'comune',
+                            purchasingUnitId,
+                            purchasingUnitName,
+                            quantitaBase: qbAmount,
+                            destinazione: {
+                                slotId: slot.id,
+                                date: slot.date,
+                                meal: slot.meal,
+                                recipeName: recipe.nome,
+                                unitId: assign.unitId,
+                                unitName: unitNameById.get(assign.unitId) || assign.unitId,
+                                lotKey: lot.lotKey,
+                                lotLabel: lot.label,
+                                quantitaDose: 1,
+                                unita: 'qb',
+                            },
+                            warnings: [],
+                            requisitiProdotto: reqMeta.tags,
+                            verificaEtichettaRichiesta: reqMeta.needsLabelCheck,
+                        });
+                        continue;
+                    }
 
                     if (ri.quantitaPerResa === null || !Number.isFinite(ri.quantitaPerResa) || !ri.unita) {
                         const warnKey = `${windowForMeal.id}::${ri.ingredientId}`;
@@ -238,7 +304,9 @@ export function calculateShoppingSummary(
                     }
 
                     const rawAmount = ri.quantitaPerResa * ratio;
-                    const targetBase: 'g' | 'ml' | 'pz' = ing?.unitaBase || (ri.unita === 'kg' ? 'g' : ri.unita === 'l' ? 'ml' : (ri.unita as 'g' | 'ml' | 'pz'));
+                    const targetBase: 'g' | 'ml' | 'pz' =
+                        ing?.unitaBase ||
+                        (ri.unita === 'kg' ? 'g' : ri.unita === 'l' ? 'ml' : (ri.unita as 'g' | 'ml' | 'pz'));
                     const conv = convertQuantityToBase(rawAmount, ri.unita, targetBase);
                     if (!conv.ok) {
                         const warnKey = `${windowForMeal.id}::${ri.ingredientId}`;
@@ -248,17 +316,13 @@ export function calculateShoppingSummary(
                         continue;
                     }
 
-                    const segregatedLotKey = !lot.isBase && lot.requiresSeparatePrep ? lot.lotKey : 'comune';
-                    const segregatedLotLabel = !lot.isBase && lot.requiresSeparatePrep ? lot.label : 'Uso comune';
-                    const reqMeta = buildLotProductRequirements(lot, ing);
-
                     rawDemands.push({
                         finestraId: windowForMeal.id,
                         finestraLabel: windowForMeal.label,
                         finestraDate: windowForMeal.date,
                         ingredienteId: ri.ingredientId,
                         nome: ingName,
-                        reparto: ing?.reparto || 'Dispensa',
+                        reparto: resolvedDept,
                         unita: targetBase,
                         statoMateriaPrima: ri.statoMateriaPrima,
                         lotKey: segregatedLotKey,
@@ -359,7 +423,9 @@ export function calculateShoppingSummary(
     // Pool mutabili locali al singolo calcolo (mai modificano config.dispensa!)
     const pantryPool = (config.dispensa || []).map((p) => {
         const ing = getIngredientById(p.ingredientId);
-        const baseU: 'g' | 'ml' | 'pz' = ing?.unitaBase || (p.unita === 'kg' ? 'g' : p.unita === 'l' ? 'ml' : (p.unita as 'g' | 'ml' | 'pz'));
+        const baseU: 'g' | 'ml' | 'pz' =
+            ing?.unitaBase ||
+            (p.unita === 'kg' ? 'g' : p.unita === 'l' ? 'ml' : p.unita === 'qb' ? 'pz' : p.unita);
         const conv = convertQuantityToBase(p.quantita, p.unita, baseU);
         return {
             ...p,
@@ -375,7 +441,7 @@ export function calculateShoppingSummary(
 
     for (const entry of sortedEntries) {
         const ing = getIngredientById(entry.ingredienteId);
-        const lordoRounded = Math.round(entry.lordo * 1000) / 1000;
+        const lordoRounded = entry.unita === 'qb' ? 1 : Math.round(entry.lordo * 1000) / 1000;
 
         // A) Alloca dispensa disponibile compatibile (scadenza, stato, unità, lotto, finestra)
         let dispensaAllocata = 0;
@@ -427,6 +493,9 @@ export function calculateShoppingSummary(
             if (residuoConfezione > 0) {
                 openLeftoverPool.set(leftoverKey, (openLeftoverPool.get(leftoverKey) || 0) + residuoConfezione);
             }
+        } else if (netto > 0 && formatoMissing) {
+            // Ingrediente libero senza confezione a catalogo: 1 lotto di acquisto spuntabile e prezzabile
+            confezioniRichieste = 1;
         }
 
         // Prezzo & Origine
@@ -480,7 +549,7 @@ export function calculateShoppingSummary(
         }
 
         const costoStimatoRigaCentesimi =
-            prezzoUnitarioCentesimi !== null && !formatoMissing
+            prezzoUnitarioCentesimi !== null && confezioniRichieste > 0
                 ? confezioniRichieste * prezzoUnitarioCentesimi
                 : null;
 
@@ -491,7 +560,7 @@ export function calculateShoppingSummary(
         const costoAncoraDaComprareCentesimi =
             remainingPacks === 0
                 ? 0
-                : prezzoUnitarioCentesimi !== null && !formatoMissing
+                : prezzoUnitarioCentesimi !== null && confezioniRichieste > 0
                   ? remainingPacks * prezzoUnitarioCentesimi
                   : null;
 
@@ -595,7 +664,7 @@ export function calculateShoppingSummary(
             formatoScelto: {
                 label: `${qtyConfezioni} ${m.unita}`,
                 contenutoUtile: 1,
-                unitaContenuto: m.unita === 'kg' ? 'g' : m.unita === 'l' ? 'ml' : m.unita,
+                unitaContenuto: m.unita === 'kg' ? 'g' : m.unita === 'l' ? 'ml' : m.unita === 'qb' ? 'pz' : m.unita,
             },
             formatiDisponibili: [],
             formatoMissing: false,

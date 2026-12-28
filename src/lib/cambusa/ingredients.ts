@@ -1472,6 +1472,9 @@ export function convertQuantityToBase(
     if (!fromUnit) {
         return { ok: false, reason: 'Unità di misura mancante' };
     }
+    if (fromUnit === 'qb') {
+        return { ok: false, reason: 'Quantità q.b. non convertibile in peso o volume fisso' };
+    }
     if (fromUnit === targetBaseUnit) {
         return { ok: true, value: qty };
     }
@@ -1498,7 +1501,10 @@ export function formatEuroCents(centesimi: number | null | undefined): string {
     return `${euro.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 }
 
-export function formatQuantityDisplay(qty: number, unit: 'g' | 'ml' | 'pz' | 'kg' | 'l'): string {
+export function formatQuantityDisplay(qty: number, unit: UnitType): string {
+    if (unit === 'qb') {
+        return 'q.b.';
+    }
     const rounded = Math.round(qty * 100) / 100;
     if (unit === 'g' && rounded >= 1000) {
         const kg = Math.round((rounded / 1000) * 100) / 100;

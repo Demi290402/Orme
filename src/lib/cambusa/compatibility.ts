@@ -214,6 +214,12 @@ export function evaluateRecipeCompatibility(params: {
         }
 
         if (!ing) {
+            for (const reqAllergen of requiredAllergens) {
+                const ovStatus = ri.allergenOverride?.[reqAllergen];
+                if (ovStatus === 'presente') {
+                    rejectionReasons.push(`Contiene ${formatAllergenLabel(reqAllergen)} (${ingName}).`);
+                }
+            }
             if (requiredAllergens.size > 0) {
                 hasUncertainAllergenTraces = true;
                 verificationWarnings.push(`Dato allergeni mancante per ingrediente personalizzato "${ingName}".`);

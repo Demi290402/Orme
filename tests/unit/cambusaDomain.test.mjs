@@ -1047,3 +1047,173 @@ test('Portate componibili: Primo + Secondo + Contorno + Frutta + Dolce con defau
     const summary = mod.calculateShoppingSummary(plan);
     assert.ok(summary.items.length >= 6, 'La spesa deve aggregare gli ingredienti di tutte le portate del pasto');
 });
+
+test('Ricetta del gruppo monoporzione (1 persona) con testo libero + riconoscimento silenzioso + q.b.', () => {
+    // 1. Riconoscimento silenzioso sinonimi e ponte pz -> g
+    const pastaMatch = mod.resolveFreeTextIngredient({ rawText: 'penne', qty: 80, unit: 'g' });
+    assert.equal(pastaMatch.ingredient.ingredientId, 'pasta_corta');
+    assert.equal(pastaMatch.ingredient.quantitaPerResa, 80);
+    assert.equal(pastaMatch.displayDepartment, 'Dispensa');
+
+    const applePieceMatch = mod.resolveFreeTextIngredient({ rawText: 'mela', qty: 1, unit: 'pz' });
+    assert.equal(applePieceMatch.ingredient.ingredientId, 'mele');
+    assert.equal(applePieceMatch.ingredient.quantitaPerResa, 150);
+    assert.equal(applePieceMatch.ingredient.unita, 'g');
+
+    const saltQb = mod.resolveFreeTextIngredient({ rawText: 'sale', qty: null, unit: 'qb' });
+    assert.equal(saltQb.ingredient.ingredientId, 'sale_fino');
+    assert.equal(saltQb.ingredient.unita, 'qb');
+
+    // 2. Ingrediente 100% libero non a catalogo: inferenza reparto, aggregazione e allergeni
+    const salsicciaFree = mod.resolveFreeTextIngredient({ rawText: 'Salsiccia fresca', qty: 120, unit: 'g' });
+    assert.ok(salsicciaFree.ingredient.ingredientId.startsWith('custom_salsiccia_fresca'));
+    assert.equal(salsicciaFree.displayDepartment, 'Banco fresco');
+
+    const pistacchioFree = mod.resolveFreeTextIngredient({ rawText: 'Crema di pistacchi', qty: 25, unit: 'g' });
+    assert.equal(pistacchioFree.ingredient.allergenOverride?.frutta_a_guscio, 'presente');
+
+    const cannellaQb = mod.resolveFreeTextIngredient({ rawText: 'Cannella in polvere', qty: null, unit: 'qb' });
+    assert.equal(cannellaQb.ingredient.unita, 'qb');
+    assert.equal(mod.formatQuantityDisplay(1, 'qb'), 'q.b.');
+
+    // 3. Calcolo spesa su 25 presenti per ricetta monoporzione (resaBasePorzioni = 1) usata su 2 pasti
+    const customGroupRecipe = {
+        id: 'grp_pasta_salsiccia_1p',
+        version: 1,
+        nome: 'Pasta e salsiccia del Reparto',
+        descrizioneBreve: 'Ricetta monoporzione inserita in testo libero',
+        categoria: 'primo',
+        momentiAdatti: ['pranzo', 'cena'],
+        resaBasePorzioni: 1,
+        ingredienti: [
+            pastaMatch.ingredient, // 80 g/p
+            salsicciaFree.ingredient, // 120 g/p libero
+            saltQb.ingredient, // sale q.b. a catalogo
+            cannellaQb.ingredient, // aroma libero q.b.
+        ],
+        passaggi: ['Cuoci pasta e salsiccia.'],
+        tempoPrepMin: 10,
+        tempoCotturaMin: 15,
+        maxPorzioniPerLotto: 45,
+        cottura: 'un_fuoco',
+        unaPentola: true,
+        attrezziRichiesti: ['fornello', 'padella'],
+        acquaPreparazioneMlPerPorzione: 250,
+        trasportabile: false,
+        conservazione: 'frigo',
+        richiedeAcquaPotabile: true,
+        svgMotif: 'pasta',
+        isGroupRecipe: true,
+    };
+
+    const plan = mod.createDefaultCambusaPlan({
+        groupId: '101',
+        userId: 'u1',
+        branca: 'L/C',
+        attivitaTipo: 'vdb',
+        dataInizio: '2027-07-26',
+        dataFine: '2027-07-27',
+    });
+    plan.configurazione.presenze.lc = { lupetti: 20, vecchiLupi: 5, rsServizio: 0, cambusieri: 0, ospiti: 0 };
+    plan.configurazione.pasti = [
+        { id: '2027-07-26_pranzo', date: '2027-07-26', meal: 'pranzo', source: 'cucina_noi', unitSharing: 'comune' },
+        { id: '2027-07-27_cena', date: '2027-07-27', meal: 'cena', source: 'cucina_noi', unitSharing: 'comune' },
+    ];
+    plan.configurazione.menuAssignments = [
+        {
+            slotId: '2027-07-26_pranzo',
+            date: '2027-07-26',
+            meal: 'pranzo',
+            unitId: 'comune',
+            courses: [{ courseId: 'c1', courseRole: 'primo', recipeId: customGroupRecipe.id, recipeVersion: 1, recipeSnapshot: customGroupRecipe }],
+        },
+        {
+            slotId: '2027-07-27_cena',
+            date: '2027-07-27',
+            meal: 'cena',
+            unitId: 'comune',
+            courses: [{ courseId: 'c2', courseRole: 'primo', recipeId: customGroupRecipe.id, recipeVersion: 1, recipeSnapshot: customGroupRecipe }],
+        },
+    ];
+
+    const summary = mod.calculateShoppingSummary(plan, [customGroupRecipe]);
+
+    // Pasta: 80 g * 25 * 2 pasti = 4.000 g -> 8 pacchi da 500 g
+    const pastaRow = summary.items.find((i) => i.ingredienteId === 'pasta_corta');
+    assert.ok(pastaRow);
+    assert.equal(pastaRow.fabbisognoLordo, 4000);
+    assert.equal(pastaRow.confezioniRichieste, 8);
+
+    // Salsiccia libera: 120 g * 25 * 2 pasti = 6.000 g aggregati in UN'UNICA riga sotto "Banco fresco", spuntabile e prezzabile
+    const salsicciaRows = summary.items.filter((i) => i.nome === 'Salsiccia fresca');
+    assert.equal(salsicciaRows.length, 1, 'Lo stesso ingrediente libero deve aggregarsi in una sola riga spesa');
+    assert.equal(salsicciaRows[0].reparto, 'Banco fresco');
+    assert.equal(salsicciaRows[0].fabbisognoNetto, 6000);
+    assert.equal(salsicciaRows[0].confezioniRichieste, 1);
+
+    // Sale q.b. su 2 pasti -> 1 sola confezione da 1 kg (mai moltiplicato per 50 porzioni!)
+    const saleRow = summary.items.find((i) => i.ingredienteId === 'sale_fino');
+    assert.ok(saleRow);
+    assert.equal(saleRow.confezioniRichieste, 1);
+
+    // Cannella q.b. libera su 2 pasti -> 1 sola riga con unità 'qb'
+    const cannellaRow = summary.items.find((i) => i.nome === 'Cannella in polvere');
+    assert.ok(cannellaRow);
+    assert.equal(cannellaRow.unita, 'qb');
+    assert.equal(cannellaRow.confezioniRichieste, 1);
+
+    // Inserimento prezzo alla cassa sull'ingrediente libero aggiorna regolarmente il totale spesa
+    plan.configurazione.shoppingRowStates[salsicciaRows[0].chiaveRiga] = {
+        chiaveRiga: salsicciaRows[0].chiaveRiga,
+        preso: true,
+        quantitaPresaConfezioni: 1,
+        quantitaPresaUnita: 6000,
+        prezzoUnitarioCentesimi: 4200,
+        prezzoOrigine: 'inserito',
+        verificaEtichettaFatta: true,
+        rigaRevisione: 1,
+    };
+    const pricedSummary = mod.calculateShoppingSummary(plan, [customGroupRecipe]);
+    const pricedSalsiccia = pricedSummary.items.find((i) => i.nome === 'Salsiccia fresca');
+    assert.equal(pricedSalsiccia.preso, true);
+    assert.equal(pricedSalsiccia.statoRiga, 'preso');
+    assert.equal(pricedSalsiccia.costoStimatoRigaCentesimi, 4200);
+
+    // 4. Con vincolo allergia obbligatoria attivo: gli ingredienti liberi richiedono verifica etichetta
+    //    e un ingrediente libero con allergene inferito ("Crema di pistacchi" -> frutta_a_guscio) viene bloccato!
+    plan.vincoliRiservati = {
+        verificaStaffStato: 'confermata',
+        vincoli: [
+            {
+                id: 'v_nuts',
+                severity: 'obbligatoria',
+                label: 'Allergia frutta a guscio',
+                allergenIds: ['frutta_a_guscio'],
+                excludedIngredientIds: [],
+                count: 1,
+                requiresSeparatePrep: true,
+            },
+        ],
+        sovrapposizioni: [],
+    };
+    const allergySummary = mod.calculateShoppingSummary(plan, [customGroupRecipe]);
+    const allergySalsiccia = allergySummary.items.filter((i) => i.nome === 'Salsiccia fresca');
+    assert.ok(allergySalsiccia.every((r) => r.verificaEtichettaRichiesta === true));
+
+    const lots = mod.computeDietaryLots(25, plan.vincoliRiservati);
+    const nutFreeLot = lots.lots.find((l) => !l.isBase);
+    const pistacchioRecipe = {
+        ...customGroupRecipe,
+        id: 'grp_pistacchio',
+        ingredienti: [pistacchioFree.ingredient],
+    };
+    const compatNuts = mod.evaluateRecipeCompatibility({
+        recipe: pistacchioRecipe,
+        source: 'cucina_noi',
+        kitchen: plan.configurazione.cucina,
+        lot: nutFreeLot,
+        totalSlotPortions: 25,
+        preferenceExcludedIngredientIds: [],
+    });
+    assert.equal(compatNuts.compatible, false, 'Ingrediente libero con pistacchi deve essere rifiutato sul lotto allergia frutta a guscio');
+});

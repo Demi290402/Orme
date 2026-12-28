@@ -62,7 +62,7 @@ export function inferCourseRoleFromRecipe(recipe?: RecipeDefinition): MealCourse
     if (!recipe) return 'primo';
     if (recipe.categoria === 'dolce' || recipe.svgMotif === 'dolce') return 'dolce';
     if (recipe.categoria === 'contorno') return 'contorno';
-    if (recipe.categoria === 'extra' || recipe.svgMotif === 'frutta') return 'frutta';
+    if (recipe.categoria === 'frutta' || recipe.categoria === 'extra' || recipe.svgMotif === 'frutta') return 'frutta';
     if (recipe.categoria === 'secondo') return 'secondo';
     return 'primo';
 }
@@ -86,6 +86,7 @@ export function recipeMatchesCourseRole(recipe: RecipeDefinition, role: MealCour
             return recipe.categoria === 'contorno';
         case 'frutta':
             return (
+                recipe.categoria === 'frutta' ||
                 recipe.categoria === 'extra' ||
                 recipe.svgMotif === 'frutta' ||
                 (recipe.categoria === 'contorno' && recipe.cottura === 'nessuna')
@@ -124,7 +125,7 @@ function hashSeed(str: string, seed: number): number {
 function estimateRecipeCostPerPortionCents(recipe: RecipeDefinition): number {
     let total = 0;
     for (const ri of recipe.ingredienti) {
-        if (!ri.quantitaPerResa || !ri.unita) continue;
+        if (!ri.quantitaPerResa || !ri.unita || ri.unita === 'qb') continue;
         const ing = getIngredientById(ri.ingredientId);
         if (!ing || ing.formati.length === 0) continue;
         const fmt = ing.formati[0];
@@ -140,7 +141,7 @@ function estimateRecipeCostPerPortionCents(recipe: RecipeDefinition): number {
 function estimateRecipeWeightPerPortionGrams(recipe: RecipeDefinition): number {
     let total = 0;
     for (const ri of recipe.ingredienti) {
-        if (!ri.quantitaPerResa || !ri.unita) continue;
+        if (!ri.quantitaPerResa || !ri.unita || ri.unita === 'qb') continue;
         const ing = getIngredientById(ri.ingredientId);
         if (ri.unita === 'g') total += ri.quantitaPerResa;
         else if (ri.unita === 'kg') total += ri.quantitaPerResa * 1000;

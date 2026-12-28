@@ -95,7 +95,7 @@ export type AllergenId =
 export type ConstraintSeverity = 'obbligatoria' | 'scelta' | 'preferenza';
 export type AllergenPresenceStatus = 'presente' | 'possibili_tracce' | 'dato_mancante' | 'verificato_prodotto';
 
-export type UnitType = 'g' | 'kg' | 'ml' | 'l' | 'pz';
+export type UnitType = 'g' | 'kg' | 'ml' | 'l' | 'pz' | 'qb';
 export type RawState = 'crudo' | 'cotto' | 'sgocciolato' | 'netto' | 'lordo';
 
 export type Department =
@@ -148,6 +148,7 @@ export interface IngredientCatalogItem {
 export interface RecipeIngredient {
     ingredientId: string;
     nomeLibero?: string;
+    repartoLibero?: Department;
     quantitaPerResa: number | null;
     unita: UnitType | '';
     statoMateriaPrima: RawState;
@@ -164,6 +165,7 @@ export type RecipeCategory =
     | 'secondo'
     | 'piatto_unico'
     | 'contorno'
+    | 'frutta'
     | 'dolce'
     | 'extra';
 

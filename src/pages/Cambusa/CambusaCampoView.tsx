@@ -492,12 +492,17 @@ export function CambusaCampoView({
                                                                     <ul className={cn('space-y-0.5 text-gray-800 dark:text-gray-200', largeText ? 'text-base' : 'text-xs')}>
                                                                         {lotRecipe.ingredienti.map((ing, i) => {
                                                                             const cat = getIngredientById(ing.ingredientId);
-                                                                            const qty = ing.quantitaPerResa ? Math.round(ing.quantitaPerResa * scale) : null;
+                                                                            const qty =
+                                                                                ing.unita !== 'qb' && ing.quantitaPerResa
+                                                                                    ? Math.round(ing.quantitaPerResa * scale * 10) / 10
+                                                                                    : null;
                                                                             return (
                                                                                 <li key={i} className="flex justify-between gap-2">
-                                                                                    <span>{cat?.nome || ing.nomeLibero || ing.ingredientId}</span>
+                                                                                    <span>{ing.nomeLibero || cat?.nome || ing.ingredientId}</span>
                                                                                     <strong className="tabular-nums">
-                                                                                        {qty !== null && ing.unita ? formatQuantityDisplay(qty, ing.unita) : 'q.b.'}
+                                                                                        {qty !== null && ing.unita && ing.unita !== 'qb'
+                                                                                            ? formatQuantityDisplay(qty, ing.unita)
+                                                                                            : 'q.b.'}
                                                                                     </strong>
                                                                                 </li>
                                                                             );
