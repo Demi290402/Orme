@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
     ArrowLeft,
@@ -23,7 +23,7 @@ import { getAttrezziForEvento } from '@/lib/inventario';
 import { getLocations, getUser } from '@/lib/data';
 import { isOnline } from '@/lib/offline';
 import { applyFieldActivityToSlots } from '@/lib/cambusa/activities';
-import { enumerateLocalDatesInclusive, formatCompactDateIt, formatDateRangeIt } from '@/lib/cambusa/dates';
+import { enumerateLocalDatesInclusive, formatCompactDateIt, formatDateRangeIt, getWeekdayLabelIt } from '@/lib/cambusa/dates';
 import { INGREDIENT_CATALOG, formatEuroCents } from '@/lib/cambusa/ingredients';
 import {
     computeAttendanceOverview,
@@ -92,14 +92,6 @@ const ATTIVITA_OPTIONS: Array<{ id: AttivitaTipo; label: string; branche: Branca
     { id: 'campo_eg', label: 'Campo Reparto (S. Giorgio / Estivo)', branche: ['E/G'] },
     { id: 'route', label: 'Route / Campo Mobile', branche: ['R/S'] },
     { id: 'pasto_comune', label: 'Pasto comune / Feste di Gruppo', branche: ['Gruppo', 'CoCa'] },
-];
-
-const MEAL_SOURCES: Array<{ id: MealSource; label: string; desc: string }> = [
-    { id: 'cucina_noi', label: 'Cuciniamo noi', desc: 'Ricetta calda o preparata in cambusa' },
-    { id: 'sacco_nostro', label: 'Pranzo al sacco nostro', desc: 'Panini/viveri trasportabili preparati da noi' },
-    { id: 'portato_casa', label: 'Portato da casa', desc: 'Escluso dalla lista spesa' },
-    { id: 'struttura', label: 'Fornito dal posto', desc: 'Gestito dalla struttura ospitante' },
-    { id: 'nessun_pasto', label: 'Non serve', desc: 'Fuori dall’orario attività' },
 ];
 
 const ALLERGEN_LIST: AllergenId[] = [
@@ -211,7 +203,9 @@ export function CambusaWizard() {
     const [showCustomStep2, setShowCustomStep2] = useState(false);
     const [showCustomStep4, setShowCustomStep4] = useState(false);
     const [activeDayIdx, setActiveDayIdx] = useState(0);
+    const [reviewedDayIndices, setReviewedDayIndices] = useState<number[]>([0]);
     const [specialitaTargetSlot, setSpecialitaTargetSlot] = useState<MealSlotConfig | null>(null);
+    const step3TopRef = useRef<HTMLDivElement | null>(null);
 
     const [currentUserId, setCurrentUserId] = useState<string>('');
     const [budgetInput, setBudgetInput] = useState('');
@@ -364,6 +358,7 @@ export function CambusaWizard() {
             };
         });
         setActiveDayIdx(0);
+        setReviewedDayIndices([0]);
     };
 
     const handleBranchOrActivityChange = (nextBranca: BrancaType, nextAttivita: AttivitaTipo) => {
@@ -489,8 +484,45 @@ export function CambusaWizard() {
 
     if (!plan || !overview) return null;
 
-    const currentDay = dates[Math.min(activeDayIdx, Math.max(0, dates.length - 1))] || plan.dataInizio;
-    const currentDaySlots = plan.configurazione.pasti.filter((s) => s.date === currentDay);
+    const safeDayIdx = Math.min(activeDayIdx, Math.max(0, dates.length - 1));
+    const hasNextDayInStep3 = step === 3 && dates.length > 1 && safeDayIdx < dates.length - 1;
+    const hasPrevDayInStep3 = step === 3 && dates.length > 1 && safeDayIdx > 0;
+    const nextDayDate = hasNextDayInStep3 ? dates[safeDayIdx + 1] : '';
+
+    const selectStep3Day = (idx: number, smoothScroll = true) => {
+        const clamped = Math.max(0, Math.min(Math.max(0, dates.length - 1), idx));
+        setActiveDayIdx(clamped);
+        setReviewedDayIndices((prev) => (prev.includes(clamped) ? prev : [...prev, clamped]));
+        if (smoothScroll && typeof window !== 'undefined') {
+            window.requestAnimationFrame(() => {
+                step3TopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+        }
+    };
+
+    const handleWizardBack = () => {
+        if (hasPrevDayInStep3) {
+            selectStep3Day(safeDayIdx - 1);
+            return;
+        }
+        const prevStep = Math.max(1, step - 1);
+        setStep(prevStep);
+        if (prevStep === 3 && dates.length > 0) {
+            selectStep3Day(dates.length - 1, false);
+        }
+    };
+
+    const handleWizardNext = () => {
+        if (hasNextDayInStep3) {
+            selectStep3Day(safeDayIdx + 1);
+            return;
+        }
+        const nextStep = Math.min(6, step + 1);
+        setStep(nextStep);
+        if (nextStep === 3) {
+            selectStep3Day(0, false);
+        }
+    };
 
     const addConstraint = (patch: Omit<DietaryRequirement, 'id'>) => {
         setPlan((prev) => {
@@ -740,7 +772,10 @@ export function CambusaWizard() {
                         <button
                             key={num}
                             type="button"
-                            onClick={() => setStep(num)}
+                            onClick={() => {
+                                setStep(num);
+                                if (num === 3) selectStep3Day(0, false);
+                            }}
                             aria-current={active ? 'step' : undefined}
                             title={`${num}. ${title}`}
                             className={cn(
@@ -1465,19 +1500,92 @@ export function CambusaWizard() {
 
                     {/* PASSO 3: A QUALI PASTI PENSIAMO NOI */}
                     {step === 3 && (
-                        <div className="space-y-5">
+                        <div ref={step3TopRef} className="space-y-5 scroll-mt-24">
                             <div>
                                 <h2 className="text-xl font-black text-gray-900 dark:text-white">A quali pasti pensiamo noi?</h2>
                                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-1">
-                                    Tocca i piatti illustrati per accenderli in cambusa, scegli le portate di pranzi/cene e aggiungi eventuali attività.
+                                    Scorri un giorno alla volta fino all’ultimo: scegli direttamente su ogni pasto se cucinate voi, fate pranzo al sacco o lo portano da casa.
                                 </p>
                             </div>
 
-                            {/* Portate preimpostate per Pranzi e Cene (Primo, Secondo, Contorno, Frutta, Dolce) */}
+                            <MealPlatesSelector
+                                branca={plan.branca}
+                                dates={dates}
+                                activeDayIdx={safeDayIdx}
+                                reviewedDayIndices={reviewedDayIndices}
+                                onSelectDay={(idx) => selectStep3Day(idx)}
+                                allSlots={plan.configurazione.pasti}
+                                personeRiferimento={overview.personeRiferimento}
+                                mealLabels={MEAL_LABELS}
+                                activities={plan.configurazione.attivitaProgrammate || []}
+                                onAddActivity={handleAddFieldActivity}
+                                onRemoveActivity={handleRemoveFieldActivity}
+                                lockedSpecialitaBySlotId={lockedSpecialitaBySlotId}
+                                onOpenSpecialitaForSlot={(slot) => setSpecialitaTargetSlot(slot)}
+                                onClearSpecialitaForSlot={handleClearSpecialita}
+                                onChangeSource={(slotId: string, source: MealSource) =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        pasti: c.pasti.map((s) => (s.id === slotId ? { ...s, source } : s)),
+                                    }))
+                                }
+                                onChangePartialExternal={(slotId, externalCount) =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        pasti: c.pasti.map((s) =>
+                                            s.id === slotId ? { ...s, partialExternalCount: externalCount } : s
+                                        ),
+                                    }))
+                                }
+                                onApplyDayPreset={(targetDate, preset) =>
+                                    updateConfig((c) => ({
+                                        ...c,
+                                        pasti: c.pasti.map((s) => {
+                                            if (s.date !== targetDate) return s;
+                                            if (preset === 'tutti_5') {
+                                                return { ...s, source: 'cucina_noi' };
+                                            }
+                                            return {
+                                                ...s,
+                                                source:
+                                                    s.meal === 'colazione' || s.meal === 'pranzo' || s.meal === 'cena'
+                                                        ? 'cucina_noi'
+                                                        : 'nessun_pasto',
+                                            };
+                                        }),
+                                    }))
+                                }
+                                onCopyToCentralDays={(sourceDate, jumpToLastDay) => {
+                                    if (dates.length < 3) return;
+                                    const centralDates = new Set(dates.slice(1, dates.length - 1));
+                                    updateConfig((c) => {
+                                        const templateByMeal = new Map(
+                                            c.pasti.filter((s) => s.date === sourceDate).map((s) => [s.meal, s.source])
+                                        );
+                                        return {
+                                            ...c,
+                                            pasti: c.pasti.map((s) =>
+                                                centralDates.has(s.date) && templateByMeal.has(s.meal)
+                                                    ? { ...s, source: templateByMeal.get(s.meal)! }
+                                                    : s
+                                            ),
+                                        };
+                                    });
+                                    const allCentralIdx = dates
+                                        .map((_, idx) => idx)
+                                        .filter((idx) => idx > 0 && idx < dates.length - 1);
+                                    setReviewedDayIndices((prev) => Array.from(new Set([...prev, ...allCentralIdx])));
+                                    if (jumpToLastDay) {
+                                        selectStep3Day(dates.length - 1);
+                                    }
+                                }}
+                            />
+
+                            {/* Portate preimpostate per Pranzi e Cene cucinati */}
                             <div className="rounded-2xl border border-amber-200/80 dark:border-amber-900/50 bg-[#FAF8F4] dark:bg-gray-900/50 p-3.5 space-y-2">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-xs font-black text-gray-900 dark:text-white">
-                                        Portate automatiche per Pranzo e Cena
+                                        Portate automatiche per Pranzi e Cene cucinati
                                     </span>
                                     <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
                                         Sempre modificabili una per una nel menu
@@ -1518,55 +1626,6 @@ export function CambusaWizard() {
                                     })}
                                 </div>
                             </div>
-
-                            <MealPlatesSelector
-                                branca={plan.branca}
-                                dates={dates}
-                                activeDayIdx={activeDayIdx}
-                                onSelectDay={setActiveDayIdx}
-                                slots={currentDaySlots}
-                                personeRiferimento={overview.personeRiferimento}
-                                mealLabels={MEAL_LABELS}
-                                mealSources={MEAL_SOURCES}
-                                activities={plan.configurazione.attivitaProgrammate || []}
-                                onAddActivity={handleAddFieldActivity}
-                                onRemoveActivity={handleRemoveFieldActivity}
-                                lockedSpecialitaBySlotId={lockedSpecialitaBySlotId}
-                                onOpenSpecialitaForSlot={(slot) => setSpecialitaTargetSlot(slot)}
-                                onClearSpecialitaForSlot={handleClearSpecialita}
-                                onQuickPresetMain={() =>
-                                    updateConfig((c) => ({
-                                        ...c,
-                                        pasti: c.pasti.map((s) => ({
-                                            ...s,
-                                            source:
-                                                s.meal === 'pranzo' || s.meal === 'cena' || s.meal === 'colazione'
-                                                    ? 'cucina_noi'
-                                                    : 'nessun_pasto',
-                                        })),
-                                    }))
-                                }
-                                onQuickPresetAll={() =>
-                                    updateConfig((c) => ({
-                                        ...c,
-                                        pasti: c.pasti.map((s) => ({ ...s, source: 'cucina_noi' })),
-                                    }))
-                                }
-                                onChangeSource={(slotId, source) =>
-                                    updateConfig((c) => ({
-                                        ...c,
-                                        pasti: c.pasti.map((s) => (s.id === slotId ? { ...s, source } : s)),
-                                    }))
-                                }
-                                onChangePartialExternal={(slotId, externalCount) =>
-                                    updateConfig((c) => ({
-                                        ...c,
-                                        pasti: c.pasti.map((s) =>
-                                            s.id === slotId ? { ...s, partialExternalCount: externalCount } : s
-                                        ),
-                                    }))
-                                }
-                            />
                         </div>
                     )}
 
@@ -2325,19 +2384,25 @@ export function CambusaWizard() {
                         <button
                             type="button"
                             disabled={step === 1}
-                            onClick={() => setStep((s) => Math.max(1, s - 1))}
+                            onClick={handleWizardBack}
                             className="min-h-[44px] px-4 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-bold disabled:opacity-40 cursor-pointer"
                         >
-                            Indietro
+                            {hasPrevDayInStep3 ? `← Giorno ${safeDayIdx}` : 'Indietro'}
                         </button>
 
                         {step < 6 ? (
                             <button
                                 type="button"
-                                onClick={() => setStep((s) => Math.min(6, s + 1))}
+                                onClick={handleWizardNext}
                                 className="min-h-[48px] px-6 rounded-2xl bg-scout-green hover:bg-scout-green-dark text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
                             >
-                                <span>Avanti</span>
+                                <span>
+                                    {hasNextDayInStep3
+                                        ? `Prossimo giorno: ${getWeekdayLabelIt(nextDayDate)} ${formatCompactDateIt(nextDayDate)} (${safeDayIdx + 2}/${dates.length})`
+                                        : step === 3
+                                        ? 'Conferma pasti e vai avanti'
+                                        : 'Avanti'}
+                                </span>
                                 <ArrowRight size={16} aria-hidden="true" />
                             </button>
                         ) : (
@@ -2415,19 +2480,25 @@ export function CambusaWizard() {
                     <button
                         type="button"
                         disabled={step === 1}
-                        onClick={() => setStep((s) => Math.max(1, s - 1))}
-                        className="min-h-[48px] px-4 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold disabled:opacity-40 cursor-pointer"
+                        onClick={handleWizardBack}
+                        className="min-h-[48px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold disabled:opacity-40 cursor-pointer shrink-0"
                     >
-                        Indietro
+                        {hasPrevDayInStep3 ? `← G${safeDayIdx}` : 'Indietro'}
                     </button>
                     {step < 6 ? (
                         <button
                             type="button"
-                            onClick={() => setStep((s) => Math.min(6, s + 1))}
+                            onClick={handleWizardNext}
                             className="flex-1 min-h-[48px] px-4 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                            <span>Avanti ({step}/6)</span>
-                            <ArrowRight size={16} aria-hidden="true" />
+                            <span className="truncate">
+                                {hasNextDayInStep3
+                                    ? `Prossimo giorno · ${formatCompactDateIt(nextDayDate)} (${safeDayIdx + 2}/${dates.length})`
+                                    : step === 3
+                                    ? 'Conferma pasti · Avanti (3/6)'
+                                    : `Avanti (${step}/6)`}
+                            </span>
+                            <ArrowRight size={16} className="shrink-0" aria-hidden="true" />
                         </button>
                     ) : (
                         <button
