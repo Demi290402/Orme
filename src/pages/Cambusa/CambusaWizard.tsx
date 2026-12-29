@@ -83,6 +83,13 @@ import {
     StoreTilePicker,
 } from './components/StoreAndSackPickers';
 import { MenuPreparingOverlay } from './components/MenuPreparingOverlay';
+import {
+    Scout3DChoiceButton,
+    Scout3DCtaButton,
+    type ScoutCrestType,
+    type ScoutThemeColor,
+} from '@/components/ui/ScoutTactile';
+import { getBrancaScoutTheme } from '@/components/ui/scoutTactileTokens';
 import { cn } from '@/lib/utils';
 
 const ATTIVITA_OPTIONS: Array<{ id: AttivitaTipo; label: string; branche: BrancaType[] }> = [
@@ -720,19 +727,21 @@ export function CambusaWizard() {
 
     return (
         <div className="max-w-6xl mx-auto pb-24 md:pb-8 space-y-5">
-            {/* Barra superiore guidata */}
-            <header className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            {/* Barra superiore guidata 3D */}
+            <header className="orme-3d-panel bg-white dark:bg-gray-800 border-2 border-emerald-200/90 dark:border-gray-700 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                    <button
-                        type="button"
+                    <Scout3DCtaButton
+                        color="slate"
+                        variant="surface"
+                        size="sm"
                         onClick={() => navigate('/cambusa')}
-                        className="min-w-[44px] min-h-[44px] rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer shrink-0"
-                        aria-label="Torna a elenco Cambusa"
+                        ariaLabel="Torna a elenco Cambusa"
+                        className="px-3 shrink-0"
                     >
                         <ArrowLeft size={18} />
-                    </button>
+                    </Scout3DCtaButton>
                     <div className="min-w-0">
-                        <p className="text-[11px] font-extrabold uppercase tracking-wide text-scout-green-dark dark:text-emerald-300">
+                        <p className="text-[11px] font-black uppercase tracking-wide text-scout-green-dark dark:text-emerald-300">
                             Passo {step} di 6 · {STEP_TITLES[step - 1]}
                         </p>
                         <h1 className="text-base sm:text-lg font-black text-gray-900 dark:text-white truncate">
@@ -742,54 +751,56 @@ export function CambusaWizard() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                    <button
-                        type="button"
+                    <Scout3DCtaButton
+                        color="slate"
+                        variant="surface"
+                        size="sm"
                         disabled={saving}
                         onClick={() => void persistPlanAndFinish('draft_exit')}
-                        className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
                     >
                         Salva ed esci
-                    </button>
-                    <button
-                        type="button"
+                    </Scout3DCtaButton>
+                    <Scout3DCtaButton
+                        color="emerald"
+                        variant="surface"
+                        size="sm"
                         disabled={saving}
+                        icon={<Utensils size={14} aria-hidden="true" />}
                         onClick={() => void persistPlanAndFinish('manual_menu')}
-                        className="hidden sm:inline-flex min-h-[44px] px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-scout-green-dark dark:text-emerald-300 items-center gap-1.5 cursor-pointer"
+                        className="hidden sm:inline-flex"
                     >
-                        <Utensils size={14} aria-hidden="true" />
-                        <span>Ho già il menu</span>
-                    </button>
+                        Ho già il menu
+                    </Scout3DCtaButton>
                 </div>
             </header>
 
-            {/* Stepper pill navigabile */}
-            <nav aria-label="Passaggi guidati" className="grid grid-cols-6 gap-1.5">
+            {/* Stepper pill 3D navigabile */}
+            <nav aria-label="Passaggi guidati" className="grid grid-cols-6 gap-1.5 sm:gap-2">
                 {STEP_TITLES.map((title, idx) => {
                     const num = idx + 1;
                     const active = step === num;
                     const done = step > num;
                     return (
-                        <button
+                        <Scout3DChoiceButton
                             key={num}
-                            type="button"
+                            active={active}
+                            color={active ? 'emerald' : done ? 'sky' : 'slate'}
+                            drape={active ? 'pine' : done ? 'rope' : 'contours'}
+                            size="sm"
+                            align="center"
+                            ariaCurrent={active ? 'step' : undefined}
+                            titleAttr={`${num}. ${title}`}
+                            title={
+                                <span className="inline-flex items-center justify-center gap-1">
+                                    <span>{done ? `✓ ${num}` : num}</span>
+                                    <span className="hidden lg:inline truncate">{title.split(' ')[0]}</span>
+                                </span>
+                            }
                             onClick={() => {
                                 setStep(num);
                                 if (num === 3) selectStep3Day(0, false);
                             }}
-                            aria-current={active ? 'step' : undefined}
-                            title={`${num}. ${title}`}
-                            className={cn(
-                                'min-h-[44px] rounded-xl px-2 text-xs font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer border',
-                                active
-                                    ? 'bg-scout-green text-white border-scout-green shadow-xs'
-                                    : done
-                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                                    : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700'
-                            )}
-                        >
-                            <span>{num}</span>
-                            <span className="hidden lg:inline truncate">{title.split(' ')[0]}</span>
-                        </button>
+                        />
                     );
                 })}
             </nav>
@@ -804,8 +815,8 @@ export function CambusaWizard() {
             )}
 
             <div className="lg:grid lg:grid-cols-12 lg:gap-6 items-start">
-                {/* Colonna operativa principale */}
-                <main key={step} className="lg:col-span-8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-5 sm:p-6 space-y-5 shadow-xs cambusa-step-enter">
+                {/* Colonna operativa principale 3D */}
+                <main key={step} className="lg:col-span-8 orme-3d-panel bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-3xl p-5 sm:p-6 space-y-5 cambusa-step-enter">
                     {/* PASSO 1: DOVE ANDIAMO */}
                     {step === 1 && (
                         <div className="space-y-5">
@@ -853,24 +864,24 @@ export function CambusaWizard() {
                             )}
 
                             <div className="space-y-2">
-                                <span className="text-xs font-bold text-gray-700 dark:text-gray-200">Branca</span>
-                                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                                    {(['L/C', 'E/G', 'R/S', 'Gruppo', 'CoCa'] as BrancaType[]).map((b) => (
-                                        <button
-                                            key={b}
-                                            type="button"
-                                            onClick={() => handleBranchOrActivityChange(b, plan.attivitaTipo)}
-                                            aria-pressed={plan.branca === b}
-                                            className={cn(
-                                                'min-h-[44px] rounded-xl font-extrabold text-xs border transition-colors cursor-pointer',
-                                                plan.branca === b
-                                                    ? 'bg-scout-green text-white border-scout-green'
-                                                    : 'bg-gray-50 dark:bg-gray-900 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700'
-                                            )}
-                                        >
-                                            {b}
-                                        </button>
-                                    ))}
+                                <span className="text-xs font-extrabold text-gray-800 dark:text-gray-200 block">Branca</span>
+                                <div className="grid grid-cols-3 sm:grid-cols-5 gap-x-2.5 gap-y-4 pt-2.5">
+                                    {(['L/C', 'E/G', 'R/S', 'Gruppo', 'CoCa'] as BrancaType[]).map((b) => {
+                                        const bt = getBrancaScoutTheme(b);
+                                        return (
+                                            <Scout3DChoiceButton
+                                                key={b}
+                                                active={plan.branca === b}
+                                                color={bt.color}
+                                                crest={bt.crest}
+                                                drape={bt.drape}
+                                                size="md"
+                                                showCheckBadge={true}
+                                                title={b}
+                                                onClick={() => handleBranchOrActivityChange(b, plan.attivitaTipo)}
+                                            />
+                                        );
+                                    })}
                                 </div>
                             </div>
 
@@ -1690,35 +1701,32 @@ export function CambusaWizard() {
                                 </div>
                             )}
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-2.5 gap-y-4 pt-2.5">
                                 {(
                                     [
-                                        { id: 'casa_attrezzata', label: 'Casa attrezzata' },
-                                        { id: 'cucina_campo', label: 'Cucina da campo' },
-                                        { id: 'angoli_squadriglia', label: 'Angoli squadriglia' },
-                                        { id: 'fornellino', label: 'Fornellino da route' },
-                                        { id: 'senza_cottura', label: 'Senza cottura / pronti' },
-                                    ] as Array<{ id: KitchenProfile; label: string }>
+                                        { id: 'casa_attrezzata', label: 'Casa attrezzata', sub: 'Cucina interna', color: 'amber', crest: 'home_hearth' },
+                                        { id: 'cucina_campo', label: 'Cucina da campo', sub: 'Tendone & fornelloni', color: 'emerald', crest: 'campfire' },
+                                        { id: 'angoli_squadriglia', label: 'Angoli squadriglia', sub: 'Fuoco & casse Sq.', color: 'emerald', crest: 'tent' },
+                                        { id: 'fornellino', label: 'Fornellino route', sub: 'Zaino leggero R/S', color: 'crimson', crest: 'rover_fork' },
+                                        { id: 'senza_cottura', label: 'Senza cottura', sub: 'Piatti freddi / pronti', color: 'sky', crest: 'backpack_rope' },
+                                    ] as Array<{ id: KitchenProfile; label: string; sub: string; color: ScoutThemeColor; crest: ScoutCrestType }>
                                 ).map((kp) => (
-                                    <button
+                                    <Scout3DChoiceButton
                                         key={kp.id}
-                                        type="button"
+                                        active={plan.configurazione.cucina.profile === kp.id}
+                                        color={kp.color}
+                                        crest={kp.crest}
+                                        size="lg"
+                                        showCheckBadge={true}
+                                        title={kp.label}
+                                        subtitle={kp.sub}
                                         onClick={() =>
                                             updateConfig((c) => ({
                                                 ...c,
                                                 cucina: { ...c.cucina, profile: kp.id },
                                             }))
                                         }
-                                        aria-pressed={plan.configurazione.cucina.profile === kp.id}
-                                        className={cn(
-                                            'min-h-[44px] px-3 rounded-xl text-xs font-bold border cursor-pointer',
-                                            plan.configurazione.cucina.profile === kp.id
-                                                ? 'bg-scout-green text-white border-scout-green'
-                                                : 'bg-gray-50 dark:bg-gray-900 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700'
-                                        )}
-                                    >
-                                        {kp.label}
-                                    </button>
+                                    />
                                 ))}
                             </div>
 
@@ -2384,58 +2392,63 @@ export function CambusaWizard() {
                         </div>
                     )}
 
-                    {/* Barra navigazione desktop */}
+                    {/* Barra navigazione desktop 3D */}
                     <div className="hidden md:flex items-center justify-between gap-3 pt-4 border-t border-gray-100 dark:border-gray-700">
-                        <button
-                            type="button"
+                        <Scout3DCtaButton
+                            color="slate"
+                            variant="surface"
+                            size="md"
                             disabled={step === 1}
                             onClick={handleWizardBack}
-                            className="min-h-[44px] px-4 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-bold disabled:opacity-40 cursor-pointer"
                         >
                             {hasPrevDayInStep3 ? `← Giorno ${safeDayIdx}` : 'Indietro'}
-                        </button>
+                        </Scout3DCtaButton>
 
                         {step < 6 ? (
-                            <button
-                                type="button"
+                            <Scout3DCtaButton
+                                color={hasNextDayInStep3 ? 'sky' : 'emerald'}
+                                size="lg"
+                                drape={hasNextDayInStep3 ? 'rope' : 'pine'}
+                                chevronFlow={true}
+                                trailingIcon={<ArrowRight size={17} aria-hidden="true" />}
                                 onClick={handleWizardNext}
-                                className="min-h-[48px] px-6 rounded-2xl bg-scout-green hover:bg-scout-green-dark text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
                             >
-                                <span>
-                                    {hasNextDayInStep3
-                                        ? `Prossimo giorno: ${getWeekdayLabelIt(nextDayDate)} ${formatCompactDateIt(nextDayDate)} (${safeDayIdx + 2}/${dates.length})`
-                                        : step === 3
-                                        ? 'Conferma pasti e vai avanti'
-                                        : 'Avanti'}
-                                </span>
-                                <ArrowRight size={16} aria-hidden="true" />
-                            </button>
+                                {hasNextDayInStep3
+                                    ? `Prossimo giorno: ${getWeekdayLabelIt(nextDayDate)} ${formatCompactDateIt(nextDayDate)} (${safeDayIdx + 2}/${dates.length})`
+                                    : step === 3
+                                    ? 'Conferma pasti e vai avanti'
+                                    : 'Avanti'}
+                            </Scout3DCtaButton>
                         ) : (
-                            <div className="flex items-center gap-2">
-                                <button
-                                    type="button"
+                            <div className="flex items-center gap-2.5">
+                                <Scout3DCtaButton
+                                    color="slate"
+                                    variant="surface"
+                                    size="lg"
                                     disabled={saving}
                                     onClick={() => void persistPlanAndFinish('manual_menu')}
-                                    className="min-h-[48px] px-4 rounded-2xl border border-gray-200 dark:border-gray-700 text-sm font-bold cursor-pointer"
                                 >
                                     Inserisco io i piatti
-                                </button>
-                                <button
-                                    type="button"
+                                </Scout3DCtaButton>
+                                <Scout3DCtaButton
+                                    color="emerald"
+                                    size="lg"
+                                    crest="campfire"
+                                    drape="pine"
+                                    chevronFlow={true}
                                     disabled={saving}
+                                    icon={<Sparkles size={17} aria-hidden="true" />}
                                     onClick={() => void persistPlanAndFinish('generate_menu')}
-                                    className="min-h-[48px] px-6 rounded-2xl bg-scout-green hover:bg-scout-green-dark text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
                                 >
-                                    <Sparkles size={16} aria-hidden="true" />
-                                    <span>{saving ? 'Salvataggio...' : 'Prepara il menu'}</span>
-                                </button>
+                                    {saving ? 'Salvataggio...' : 'Prepara il menu'}
+                                </Scout3DCtaButton>
                             </div>
                         )}
                     </div>
                 </main>
 
-                {/* Riepilogo vivo desktop a destra */}
-                <aside className="hidden lg:block lg:col-span-4 sticky top-24 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-5 space-y-4 shadow-xs">
+                {/* Riepilogo vivo desktop 3D a destra */}
+                <aside className="hidden lg:block lg:col-span-4 sticky top-24 orme-3d-panel bg-white dark:bg-gray-800 border-2 border-emerald-200/90 dark:border-gray-700 rounded-3xl p-5 space-y-4">
                     <div className="flex items-center justify-center">
                         <GavettaScene branca={plan.branca} mood={step === 6 ? 'packed' : 'open'} fillRatio={step / 6} />
                     </div>
@@ -2479,22 +2492,28 @@ export function CambusaWizard() {
                 </aside>
             </div>
 
-            {/* Barra pollice mobile sopra Bottom Navigation Orme */}
+            {/* Barra pollice mobile 3D sopra Bottom Navigation Orme */}
             <div className="md:hidden fixed inset-x-0 bottom-[calc(4.6rem+env(safe-area-inset-bottom,0px))] z-40 px-3">
-                <div className="max-w-lg mx-auto bg-white/95 dark:bg-gray-800/95 backdrop-blur-md border border-gray-200 dark:border-gray-700 rounded-2xl p-2 shadow-lg flex items-center gap-2">
-                    <button
-                        type="button"
+                <div className="max-w-lg mx-auto bg-white/95 dark:bg-gray-800/95 backdrop-blur-md border-2 border-emerald-300/80 dark:border-gray-700 rounded-2xl p-2 shadow-xl flex items-center gap-2">
+                    <Scout3DCtaButton
+                        color="slate"
+                        variant="surface"
+                        size="md"
                         disabled={step === 1}
                         onClick={handleWizardBack}
-                        className="min-h-[48px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold disabled:opacity-40 cursor-pointer shrink-0"
+                        className="shrink-0 px-3.5"
                     >
                         {hasPrevDayInStep3 ? `← G${safeDayIdx}` : 'Indietro'}
-                    </button>
+                    </Scout3DCtaButton>
                     {step < 6 ? (
-                        <button
-                            type="button"
+                        <Scout3DCtaButton
+                            color={hasNextDayInStep3 ? 'sky' : 'emerald'}
+                            size="md"
+                            drape={hasNextDayInStep3 ? 'rope' : 'pine'}
+                            chevronFlow={true}
+                            trailingIcon={<ArrowRight size={16} className="shrink-0" aria-hidden="true" />}
                             onClick={handleWizardNext}
-                            className="flex-1 min-h-[48px] px-4 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="flex-1 min-w-0"
                         >
                             <span className="truncate">
                                 {hasNextDayInStep3
@@ -2503,18 +2522,20 @@ export function CambusaWizard() {
                                     ? 'Conferma pasti · Avanti (3/6)'
                                     : `Avanti (${step}/6)`}
                             </span>
-                            <ArrowRight size={16} className="shrink-0" aria-hidden="true" />
-                        </button>
+                        </Scout3DCtaButton>
                     ) : (
-                        <button
-                            type="button"
+                        <Scout3DCtaButton
+                            color="emerald"
+                            size="md"
+                            drape="pine"
+                            chevronFlow={true}
                             disabled={saving}
+                            icon={<Check size={16} aria-hidden="true" />}
                             onClick={() => void persistPlanAndFinish('generate_menu')}
-                            className="flex-1 min-h-[48px] px-4 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="flex-1"
                         >
-                            <Check size={16} aria-hidden="true" />
-                            <span>{saving ? 'Salvo...' : 'Prepara il menu'}</span>
-                        </button>
+                            {saving ? 'Salvo...' : 'Prepara il menu'}
+                        </Scout3DCtaButton>
                     )}
                 </div>
             </div>

@@ -11,6 +11,7 @@ import { addPointsWithStats, addPoints } from '@/lib/gamification';
 import { getInventarioAttrezzi, getAttrezziForEvento, saveAttrezzoForEvento, removeAttrezzoFromEvento, toggleCheckedOutAttrezzoEvento, toggleCheckedInAttrezzoEvento } from '@/lib/inventario';
 import { InventarioAttrezzo, EventoAttrezzoRelation } from '@/types';
 import { getLinkedCambusaPlansForEvento, LinkedCambusaPlanSummary } from '@/lib/cambusa/eventLink';
+import { Scout3DChoiceButton, Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 
 type ViewMode = 'anno' | 'mese' | 'giorno';
 
@@ -326,16 +327,18 @@ function EventForm({ initial, onSave, onCancel, onDelete }: EventFormProps) {
 
                 {initial?.id && (
                     <div className="border-t border-gray-100 dark:border-gray-700 pt-3 space-y-2">
-                        <button
-                            type="button"
+                        <Scout3DCtaButton
+                            color="emerald"
+                            variant="surface"
+                            size="md"
+                            crest="campfire"
+                            drape="pine"
+                            icon={<CookingPot size={17} aria-hidden="true" />}
                             onClick={handleCambusaClick}
-                            className="w-full min-h-[44px] py-2.5 px-4 bg-scout-green/10 hover:bg-scout-green/15 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-scout-green-dark dark:text-emerald-300 border border-scout-green/30 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                            className="w-full"
                         >
-                            <CookingPot size={17} aria-hidden="true" />
-                            <span>
-                                {linkedCambusaPlans.length > 0 ? 'Apri cambusa' : 'Prepara la cambusa'}
-                            </span>
-                        </button>
+                            {linkedCambusaPlans.length > 0 ? 'Apri cambusa' : 'Prepara la cambusa'}
+                        </Scout3DCtaButton>
                         {showUnsavedCambusaPrompt && (
                             <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-2 text-xs">
                                 <p className="font-bold text-amber-900 dark:text-amber-200">
@@ -659,49 +662,63 @@ export default function Calendario() {
 
     return (
         <div className="pb-6">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                        <Calendar className="text-scout-green" size={26} />
-                        Calendario CoCa
-                    </h1>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Riunioni, eventi e impegni del gruppo</p>
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                        onClick={() => reload(true)}
-                        disabled={loading}
-                        className="bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 p-2.5 rounded-xl font-bold flex items-center justify-center hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors shadow-sm cursor-pointer"
-                        title="Ricarica calendario (forza aggiornamento)"
-                    >
-                        <RotateCw size={15} className={cn(loading && "animate-spin text-scout-green")} />
-                    </button>
-                    <button
-                        onClick={() => setShowImportModal(true)}
-                        className="bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 px-3.5 py-2 rounded-xl font-bold flex items-center gap-1.5 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors shadow-sm text-xs sm:text-sm"
-                        title="Importa eventi da un file .ics"
-                    >
-                        <Upload size={15} />
-                        <span>Importa .ics</span>
-                    </button>
-                    <button
-                        onClick={() => setShowExportModal(true)}
-                        className="bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 px-3.5 py-2 rounded-xl font-bold flex items-center gap-1.5 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors shadow-sm text-xs sm:text-sm"
-                        title="Esporta calendario in formato .ics"
-                    >
-                        <Download size={15} />
-                        <span>Esporta .ics</span>
-                    </button>
-                    <button
-                        onClick={() => openAdd()}
-                        className="bg-scout-green text-white px-4 py-2 rounded-xl font-bold flex items-center gap-2 hover:bg-scout-green-dark transition-colors shadow-sm text-xs sm:text-sm"
-                    >
-                        <Plus size={16} />
-                        <span>Evento</span>
-                    </button>
-                </div>
-            </div>
+            {/* Header 3D Illustrato Scout */}
+            <ScoutPageHero
+                badge="Comunità Capi & Branche"
+                title="Calendario CoCa"
+                subtitle="Riunioni, uscite di branca, campi ed eventi condivisi del gruppo"
+                color="emerald"
+                crest="calendar_pennant"
+                drape="pine"
+                className="mb-6"
+                actions={
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <Scout3DCtaButton
+                            color="slate"
+                            variant="surface"
+                            size="sm"
+                            disabled={loading}
+                            onClick={() => reload(true)}
+                            title="Ricarica calendario (forza aggiornamento)"
+                            className="px-3"
+                        >
+                            <RotateCw size={15} className={cn(loading && 'animate-spin text-scout-green')} />
+                        </Scout3DCtaButton>
+                        <Scout3DCtaButton
+                            color="sky"
+                            variant="surface"
+                            size="sm"
+                            drape="rope"
+                            icon={<Upload size={15} />}
+                            onClick={() => setShowImportModal(true)}
+                            title="Importa eventi da un file .ics"
+                        >
+                            Importa .ics
+                        </Scout3DCtaButton>
+                        <Scout3DCtaButton
+                            color="sky"
+                            variant="surface"
+                            size="sm"
+                            drape="rope"
+                            icon={<Download size={15} />}
+                            onClick={() => setShowExportModal(true)}
+                            title="Esporta calendario in formato .ics"
+                        >
+                            Esporta .ics
+                        </Scout3DCtaButton>
+                        <Scout3DCtaButton
+                            color="emerald"
+                            size="sm"
+                            drape="pine"
+                            chevronFlow={true}
+                            icon={<Plus size={16} />}
+                            onClick={() => openAdd()}
+                        >
+                            Nuovo Evento
+                        </Scout3DCtaButton>
+                    </div>
+                }
+            />
 
             {/* Banner Messaggio */}
             {bannerMessage && (
@@ -710,17 +727,19 @@ export default function Calendario() {
                 </div>
             )}
 
-            {/* View switcher */}
-            <div className="flex bg-gray-100 dark:bg-gray-700 p-1 rounded-xl mb-6 w-fit">
+            {/* View switcher 3D */}
+            <div className="inline-flex flex-wrap items-center gap-2 mb-6">
                 {([['anno', CalendarRange, 'Anno'], ['mese', CalendarDays, 'Mese'], ['giorno', Calendar, 'Giorno']] as const).map(([mode, Icon, label]) => (
-                    <button key={mode} onClick={() => setViewMode(mode as ViewMode)}
-                        className={cn(
-                            "flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold transition-all",
-                            viewMode === mode ? "bg-white dark:bg-gray-800 text-scout-green shadow-sm" : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
-                        )}
-                    >
-                        <Icon size={14} />{label}
-                    </button>
+                    <Scout3DChoiceButton
+                        key={mode}
+                        active={viewMode === mode}
+                        color="emerald"
+                        drape="pine"
+                        size="sm"
+                        icon={<Icon size={15} />}
+                        title={label}
+                        onClick={() => setViewMode(mode as ViewMode)}
+                    />
                 ))}
             </div>
 

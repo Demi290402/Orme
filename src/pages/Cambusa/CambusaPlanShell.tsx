@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
     ArrowLeft,
     CalendarClock,
@@ -44,7 +44,7 @@ import { CambusaCampoView } from './CambusaCampoView';
 import { CambusaPrintModal } from './CambusaPrintModal';
 import { ExternalShareModal } from './components/ExternalShareModal';
 import { GavettaScene } from './components/GavettaScene';
-import { cn } from '@/lib/utils';
+import { Scout3DChoiceButton, Scout3DCtaButton } from '@/components/ui/ScoutTactile';
 
 type TabKey = 'menu' | 'spesa' | 'campo';
 
@@ -273,18 +273,20 @@ export function CambusaPlanShell({ activeTab }: { activeTab: TabKey }) {
     return (
         <>
             <div className="max-w-6xl mx-auto space-y-5 pb-12 no-print">
-                {/* Header Piano */}
-                <header className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xs">
+                {/* Header Piano 3D Tattile */}
+                <header className="orme-3d-panel bg-white dark:bg-gray-800 border-2 border-emerald-200/90 dark:border-gray-700 rounded-3xl p-4 sm:p-5 space-y-4">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="flex items-center gap-3.5 min-w-0">
-                            <button
-                                type="button"
+                            <Scout3DCtaButton
+                                color="slate"
+                                variant="surface"
+                                size="sm"
                                 onClick={() => navigate('/cambusa')}
-                                className="min-w-[44px] min-h-[44px] rounded-xl border border-gray-200 dark:border-gray-700 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer shrink-0"
-                                aria-label="Torna a Cambusa"
+                                ariaLabel="Torna a Cambusa"
+                                className="px-3 shrink-0"
                             >
                                 <ArrowLeft size={18} />
-                            </button>
+                            </Scout3DCtaButton>
                             <GavettaScene
                                 branca={plan.branca}
                                 mood={activeTab === 'campo' ? 'cooking' : activeTab === 'spesa' ? 'packed' : 'open'}
@@ -293,7 +295,7 @@ export function CambusaPlanShell({ activeTab }: { activeTab: TabKey }) {
                             />
                             <div className="min-w-0 space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-scout-green/10 text-scout-green-dark dark:bg-emerald-950/50 dark:text-emerald-300 text-[11px] font-black">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-scout-green/10 text-scout-green-dark dark:bg-emerald-950/50 dark:text-emerald-300 text-[11px] font-black border border-emerald-300/60 dark:border-emerald-700">
                                         <CookingPot size={12} /> {plan.branca}
                                     </span>
                                     <span className="text-xs font-bold text-gray-500 dark:text-gray-400">
@@ -316,40 +318,55 @@ export function CambusaPlanShell({ activeTab }: { activeTab: TabKey }) {
                             </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                             {!isOnlyShop && !isOfflineView && (
-                                <button
-                                    type="button"
+                                <Scout3DCtaButton
+                                    color="slate"
+                                    variant="surface"
+                                    size="sm"
+                                    icon={<Edit3 size={14} />}
                                     onClick={() => navigate(`/cambusa/${plan.id}/modifica`)}
-                                    className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                    className="px-2.5 sm:px-3.5"
                                 >
-                                    <Edit3 size={15} /> Impostazioni guidate
-                                </button>
+                                    Impostazioni
+                                </Scout3DCtaButton>
                             )}
-                            <button
-                                type="button"
+                            <Scout3DCtaButton
+                                color="sky"
+                                variant="surface"
+                                size="sm"
+                                drape="rope"
+                                icon={<Printer size={14} />}
                                 onClick={() => setPrintModalConfig({ open: true })}
-                                className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                className="px-2.5 sm:px-3.5"
                             >
-                                <Printer size={15} /> Stampa / Condividi
-                            </button>
+                                Stampa / Condividi
+                            </Scout3DCtaButton>
                             {!isOnlyShop && !isOfflineView && (
-                                <button
-                                    type="button"
+                                <Scout3DCtaButton
+                                    color="emerald"
+                                    variant="surface"
+                                    size="sm"
+                                    drape="pine"
+                                    icon={<UserPlus size={14} />}
                                     onClick={() => setShowExternalShareModal(true)}
-                                    className="min-h-[44px] px-3.5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-200 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60"
+                                    className="px-2.5 sm:px-3.5"
                                 >
-                                    <UserPlus size={15} /> Esterni / Genitori
-                                </button>
+                                    Esterni / Genitori
+                                </Scout3DCtaButton>
                             )}
                             {!isOnlyShop && !isOfflineView && (
-                                <button
-                                    type="button"
+                                <Scout3DCtaButton
+                                    color="amber"
+                                    variant="surface"
+                                    size="sm"
+                                    drape="stars"
+                                    icon={<ShieldCheck size={14} />}
                                     onClick={() => void handleCloseAndWipeReserved()}
-                                    className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-700 dark:text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+                                    className="px-2.5 sm:px-3.5"
                                 >
-                                    <ShieldCheck size={15} /> Chiudi e pulisci vincoli
-                                </button>
+                                    Chiudi vincoli
+                                </Scout3DCtaButton>
                             )}
                         </div>
                     </div>
@@ -382,45 +399,49 @@ export function CambusaPlanShell({ activeTab }: { activeTab: TabKey }) {
                         </div>
                     )}
 
-                    {/* 3 Schede collegate (solo Spesa se solo_spesa) */}
+                    {/* 3 Schede 3D illustrate Scout collegate (solo Spesa se solo_spesa) */}
                     {!isOnlyShop && (
-                        <nav aria-label="Sezioni cambusa" className="grid grid-cols-3 gap-2 pt-1">
-                            <Link
+                        <nav aria-label="Sezioni cambusa" className="grid grid-cols-3 gap-2 sm:gap-2.5 pt-3">
+                            <Scout3DChoiceButton
                                 to={`/cambusa/${plan.id}/menu`}
-                                className={cn(
-                                    'min-h-[44px] px-3 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 border transition-colors',
-                                    activeTab === 'menu'
-                                        ? 'bg-scout-green text-white border-scout-green shadow-xs'
-                                        : 'bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600 hover:bg-gray-200 dark:hover:bg-gray-700'
-                                )}
-                            >
-                                <Utensils size={16} aria-hidden="true" />
-                                <span>Menu</span>
-                            </Link>
-                            <Link
+                                active={activeTab === 'menu'}
+                                color="emerald"
+                                crest="campfire"
+                                drape="pine"
+                                size="lg"
+                                icon={<Utensils size={16} className="hidden sm:block" aria-hidden="true" />}
+                                title="Menu"
+                                subtitle="Piatti & portate"
+                                ariaCurrent={activeTab === 'menu' ? 'page' : undefined}
+                                className="px-2.5 sm:px-3.5"
+                            />
+                            <Scout3DChoiceButton
                                 to={`/cambusa/${plan.id}/spesa`}
-                                className={cn(
-                                    'min-h-[44px] px-3 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 border transition-colors',
-                                    activeTab === 'spesa'
-                                        ? 'bg-scout-green text-white border-scout-green shadow-xs'
-                                        : 'bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600 hover:bg-gray-200 dark:hover:bg-gray-700'
-                                )}
-                            >
-                                <ShoppingBasket size={16} aria-hidden="true" />
-                                <span>Spesa</span>
-                            </Link>
-                            <Link
+                                active={activeTab === 'spesa'}
+                                color="sky"
+                                crest="backpack_rope"
+                                drape="rope"
+                                chevronFlow={activeTab === 'spesa'}
+                                size="lg"
+                                icon={<ShoppingBasket size={16} className="hidden sm:block" aria-hidden="true" />}
+                                title="Spesa"
+                                subtitle={`${summary.items.length} articoli`}
+                                ariaCurrent={activeTab === 'spesa' ? 'page' : undefined}
+                                className="px-2.5 sm:px-3.5"
+                            />
+                            <Scout3DChoiceButton
                                 to={`/cambusa/${plan.id}/campo`}
-                                className={cn(
-                                    'min-h-[44px] px-3 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 border transition-colors',
-                                    activeTab === 'campo'
-                                        ? 'bg-scout-green text-white border-scout-green shadow-xs'
-                                        : 'bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600 hover:bg-gray-200 dark:hover:bg-gray-700'
-                                )}
-                            >
-                                <Flame size={16} aria-hidden="true" />
-                                <span>Al campo</span>
-                            </Link>
+                                active={activeTab === 'campo'}
+                                color="amber"
+                                crest="tent"
+                                drape="footprints"
+                                size="lg"
+                                icon={<Flame size={16} className="hidden sm:block" aria-hidden="true" />}
+                                title="Al campo"
+                                subtitle="Dosi & cucina"
+                                ariaCurrent={activeTab === 'campo' ? 'page' : undefined}
+                                className="px-2.5 sm:px-3.5"
+                            />
                         </nav>
                     )}
                 </header>

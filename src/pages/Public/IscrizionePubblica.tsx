@@ -13,6 +13,7 @@ import {
     ChevronRight, 
     Send
 } from 'lucide-react';
+import { Scout3DCtaButton } from '@/components/ui/ScoutTactile';
 
 interface SectionGroup {
     sectionBlock?: FormSection;
@@ -703,42 +704,51 @@ export default function IscrizionePubblica() {
                             return null;
                         })}
 
-                        {/* ─── Multi-Section Stepper / Bottom Controls ─────── */}
+                        {/* ─── Multi-Section Stepper / Bottom Controls 3D ─────── */}
                         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3">
                             <div className="flex items-center gap-3 w-full sm:w-auto">
                                 {isMultiSection && currentSectionIndex > 0 && (
-                                    <button
-                                        type="button"
+                                    <Scout3DCtaButton
+                                        color="slate"
+                                        variant="surface"
+                                        size="md"
+                                        icon={<ChevronLeft className="w-4 h-4" />}
                                         onClick={handlePrevSection}
-                                        className="px-5 py-2.5 bg-gray-200 hover:bg-gray-300 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                                     >
-                                        <ChevronLeft className="w-4 h-4" />
                                         Indietro
-                                    </button>
+                                    </Scout3DCtaButton>
                                 )}
 
                                 {isMultiSection && !isLastSection && (
-                                    <button
-                                        type="button"
+                                    <Scout3DCtaButton
+                                        color="emerald"
+                                        size="md"
+                                        drape="pine"
+                                        chevronFlow={true}
+                                        trailingIcon={<ChevronRight className="w-4 h-4" />}
                                         onClick={handleNextSection}
-                                        className="px-6 py-2.5 bg-scout-green hover:bg-scout-green-dark text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer ml-auto sm:ml-0"
+                                        className="ml-auto sm:ml-0"
                                     >
                                         Avanti
-                                        <ChevronRight className="w-4 h-4" />
-                                    </button>
+                                    </Scout3DCtaButton>
                                 )}
                             </div>
 
                             {/* Submit Button on Final Step */}
                             {(!isMultiSection || isLastSection) && (
-                                <button
+                                <Scout3DCtaButton
                                     type="submit"
+                                    color="emerald"
+                                    size="lg"
+                                    crest="wolf_ears"
+                                    drape="footprints"
+                                    chevronFlow={true}
                                     disabled={submitting}
-                                    className="w-full sm:w-auto px-8 py-3 bg-scout-green hover:bg-scout-green-dark text-white rounded-xl text-xs md:text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer disabled:opacity-50"
+                                    icon={<Send className="w-4 h-4" />}
+                                    className="w-full sm:w-auto px-8"
                                 >
-                                    <Send className="w-4 h-4" />
-                                    <span>{submitting ? 'Invio in corso...' : 'Invia Iscrizione'}</span>
-                                </button>
+                                    {submitting ? 'Invio in corso...' : 'Invia Iscrizione'}
+                                </Scout3DCtaButton>
                             )}
                         </div>
 
@@ -892,14 +902,19 @@ export default function IscrizionePubblica() {
                             />
                         </div>
 
-                        <button
+                        <Scout3DCtaButton
                             type="submit"
+                            color="emerald"
+                            size="lg"
+                            crest="wolf_ears"
+                            drape="footprints"
+                            chevronFlow={true}
                             disabled={submitting}
-                            className="w-full bg-scout-green hover:bg-scout-green-dark text-white font-extrabold py-3.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 text-xs md:text-sm"
+                            icon={<Send className="w-4 h-4" />}
+                            className="w-full"
                         >
-                            <Send className="w-4 h-4" />
                             {submitting ? 'Invio in corso...' : 'Invia Iscrizione'}
-                        </button>
+                        </Scout3DCtaButton>
                     </form>
                 )}
             </div>

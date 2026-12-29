@@ -40,12 +40,24 @@ import TransportModal from '@/components/TransportModal';
 import { useSmartwatch } from '@/hooks/useSmartwatch';
 import { useTheme } from '@/context/ThemeContext';
 import { isAkelaFeatureEnabled } from '@/lib/ai';
+import {
+    Scout3DChoiceButton,
+    Scout3DCtaButton,
+    ScoutCrestSvg,
+    type ScoutCrestType,
+    type ScoutDrapeType,
+    type ScoutThemeColor,
+} from '@/components/ui/ScoutTactile';
+import { SCOUT_PALETTES } from '@/components/ui/scoutTactileTokens';
 
 interface GroupMenuItem {
     icon: React.ElementType;
     label: string;
     path: string;
     description: string;
+    color: ScoutThemeColor;
+    crest: ScoutCrestType;
+    drape: ScoutDrapeType;
     action?: () => void;
     badgeCount?: number;
 }
@@ -148,57 +160,84 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             icon: FileText,
             label: 'Verbali & Membri',
             path: '/verbali',
-            description: 'Riunioni di staff/Co.Ca., verbali e approvazione membri',
+            description: 'Diario Co.Ca. e censimento',
+            color: 'wood',
+            crest: 'notebook_lily',
+            drape: 'stars',
             badgeCount: pendingRequestsCount,
         },
         {
             icon: CalendarDays,
             label: 'Calendario',
             path: '/calendario',
-            description: 'Uscite di branca, campi ed eventi di gruppo',
-        },
-        {
-            icon: Package,
-            label: 'Inventario',
-            path: '/inventario',
-            description: 'Materiali, tende e attrezzature del gruppo',
-        },
-        {
-            icon: Clock,
-            label: "Lista d'Attesa",
-            path: '/lista-attesa',
-            description: 'Gestione iscrizioni e richieste delle famiglie',
+            description: 'Uscite, campi ed eventi',
+            color: 'emerald',
+            crest: 'calendar_pennant',
+            drape: 'pine',
         },
         {
             icon: CookingPot,
             label: 'Cambusa',
             path: '/cambusa',
-            description: 'Menu e spesa per uscite, campi e route',
+            description: 'Menu, portate e spesa',
+            color: 'emerald',
+            crest: 'campfire',
+            drape: 'pine',
+        },
+        {
+            icon: Package,
+            label: 'Inventario',
+            path: '/inventario',
+            description: 'Tende, casse e materiali',
+            color: 'sky',
+            crest: 'tent',
+            drape: 'rope',
+        },
+        {
+            icon: Clock,
+            label: "Lista d'Attesa",
+            path: '/lista-attesa',
+            description: 'Iscrizioni e famiglie',
+            color: 'amber',
+            crest: 'wolf_ears',
+            drape: 'footprints',
         },
         {
             icon: Archive,
             label: 'Storico',
             path: '/storico',
-            description: 'Cronologia delle attività e uscite passate',
+            description: 'Memorie di campi e route',
+            color: 'sky',
+            crest: 'compass',
+            drape: 'contours',
         },
         {
             icon: Bus,
             label: 'Pullman e Trasporti',
             path: '#trasporti',
-            description: 'Rubrica ditte pullman e preventivi riservati',
+            description: 'Ditte pullman e preventivi',
+            color: 'amber',
+            crest: 'bus_trail',
+            drape: 'checkered',
             action: () => setShowTransportModal(true),
         },
         {
             icon: PlusCircle,
             label: 'Proponi un luogo',
             path: '/add',
-            description: 'Segnala una nuova base scout o terreno al catalogo',
+            description: 'Aggiungi base al catalogo',
+            color: 'emerald',
+            crest: 'footprints',
+            drape: 'pine',
         },
         {
             icon: Trophy,
             label: 'Punti & Badge',
             path: '/leaderboard',
-            description: 'Contributi e riconoscimenti del gruppo',
+            description: 'Classifica e specialità',
+            color: 'purple',
+            crest: 'trophy_flame',
+            drape: 'stars',
         },
         ...(isAkelaFeatureEnabled()
             ? [
@@ -206,7 +245,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                       icon: Sparkles,
                       label: 'Chiedi ad Akela (AI)',
                       path: '#akela',
-                      description: 'Assistente testuale sul catalogo luoghi pubblici',
+                      description: 'Consigli luoghi catalogo',
+                      color: 'purple' as ScoutThemeColor,
+                      crest: 'lantern' as ScoutCrestType,
+                      drape: 'stars' as ScoutDrapeType,
                       action: () => window.dispatchEvent(new CustomEvent('open-akela')),
                   },
               ]
@@ -255,82 +297,115 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                         <Logo className="h-7 sm:h-7 lg:h-12 w-auto transition-all" />
                     </Link>
 
-                    {/* Navigazione Desktop */}
-                    <nav className="hidden md:flex items-center gap-0.5 lg:gap-3 shrink-0" aria-label="Navigazione principale">
-                        <Link
+                    {/* Navigazione Desktop 3D Tattile */}
+                    <nav className="hidden md:flex items-center gap-1.5 lg:gap-2.5 shrink-0" aria-label="Navigazione principale">
+                        <Scout3DChoiceButton
                             to="/"
-                            className={cn(
-                                'min-h-[44px] px-1.5 lg:px-3 py-2 rounded-xl flex items-center gap-1 lg:gap-1.5 text-xs lg:text-sm font-bold transition-colors whitespace-nowrap shrink-0',
-                                isCatalogActive
-                                    ? 'bg-scout-green/10 text-scout-green-dark dark:bg-emerald-950/50 dark:text-emerald-300'
-                                    : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/60'
-                            )}
-                            aria-current={isCatalogActive ? 'page' : undefined}
-                        >
-                            <Search size={17} className="shrink-0" aria-hidden="true" />
-                            <span>Trova un luogo</span>
-                        </Link>
+                            active={isCatalogActive}
+                            color="emerald"
+                            drape="contours"
+                            size="sm"
+                            icon={<Search size={16} className="shrink-0" aria-hidden="true" />}
+                            title="Trova un luogo"
+                            ariaCurrent={isCatalogActive ? 'page' : undefined}
+                        />
 
-                        <Link
+                        <Scout3DChoiceButton
                             to="/guide"
-                            className={cn(
-                                'min-h-[44px] px-1.5 lg:px-3 py-2 rounded-xl flex items-center gap-1 lg:gap-1.5 text-xs lg:text-sm font-bold transition-colors whitespace-nowrap shrink-0',
-                                isGuideActive
-                                    ? 'bg-scout-green/10 text-scout-green-dark dark:bg-emerald-950/50 dark:text-emerald-300'
-                                    : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/60'
-                            )}
-                            aria-current={isGuideActive ? 'page' : undefined}
-                        >
-                            <HelpCircle size={17} className="shrink-0" aria-hidden="true" />
-                            <span>Come funziona</span>
-                        </Link>
+                            active={isGuideActive}
+                            color="amber"
+                            drape="stars"
+                            size="sm"
+                            icon={<HelpCircle size={16} className="shrink-0" aria-hidden="true" />}
+                            title="Come funziona"
+                            ariaCurrent={isGuideActive ? 'page' : undefined}
+                        />
 
                         {/* Separazione visiva per "Il mio gruppo" (SOLO utenti autenticati; MAI esposto come moduli ospite) */}
                         {currentUser && !isActiveMember && (
-                            <Link
+                            <Scout3DChoiceButton
                                 to="/verbali"
-                                className={cn(
-                                    'min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-1.5 text-sm font-bold border border-gray-200 dark:border-gray-600 transition-colors',
-                                    isGroupRouteActive
-                                        ? 'bg-scout-green/10 border-scout-green text-scout-green-dark dark:text-emerald-300'
-                                        : 'text-gray-700 dark:text-gray-200 hover:border-scout-green'
-                                )}
-                            >
-                                <Users size={17} className="shrink-0" aria-hidden="true" />
-                                <span>Il mio gruppo</span>
-                            </Link>
+                                active={isGroupRouteActive}
+                                color="sky"
+                                drape="rope"
+                                size="sm"
+                                icon={<Users size={16} className="shrink-0" aria-hidden="true" />}
+                                title="Il mio gruppo"
+                            />
                         )}
 
                         {currentUser && isActiveMember && (
-                            <div className="relative pl-1.5 lg:pl-2 border-l border-gray-200 dark:border-gray-700 shrink-0">
+                            <div className="relative pl-1.5 lg:pl-2.5 border-l border-gray-200 dark:border-gray-700 shrink-0">
                                 <button
                                     ref={groupMenuTriggerDesktopRef}
                                     type="button"
                                     onClick={() => setShowGroupMenu((prev) => !prev)}
                                     aria-expanded={showGroupMenu}
                                     aria-haspopup="menu"
+                                    style={isGroupRouteActive || showGroupMenu ? SCOUT_PALETTES.emerald.activeBodyStyle : undefined}
                                     className={cn(
-                                        'min-h-[44px] px-2 lg:px-3.5 py-2 rounded-xl border text-xs lg:text-sm font-bold flex items-center gap-1 lg:gap-2 transition-colors cursor-pointer whitespace-nowrap',
+                                        'orme-3d-btn relative overflow-visible min-h-[44px] px-2.5 lg:px-3.5 py-1.5 rounded-xl border-2 text-xs lg:text-sm font-black flex items-center gap-1.5 lg:gap-2 cursor-pointer whitespace-nowrap',
                                         isGroupRouteActive || showGroupMenu
-                                            ? 'bg-scout-green/10 border-scout-green text-scout-green-dark dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-500'
-                                            : 'bg-gray-50 dark:bg-gray-750 border-gray-200 dark:border-gray-600 text-gray-800 dark:text-gray-100 hover:border-scout-green'
+                                            ? 'text-white'
+                                            : SCOUT_PALETTES.emerald.idleFrameCls
                                     )}
                                 >
-                                    <Users size={17} className="shrink-0 text-scout-green dark:text-emerald-400" aria-hidden="true" />
-                                    <span className="flex flex-col items-start leading-tight text-left">
-                                        <span>Il mio gruppo</span>
+                                    {(isGroupRouteActive || showGroupMenu) && (
+                                        <span
+                                            aria-hidden="true"
+                                            className="pointer-events-none absolute inset-x-0 top-0 h-[48%] rounded-t-[10px]"
+                                            style={{
+                                                background: 'linear-gradient(180deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 100%)',
+                                            }}
+                                        />
+                                    )}
+                                    <Users
+                                        size={16}
+                                        className={cn(
+                                            'relative z-10 shrink-0',
+                                            isGroupRouteActive || showGroupMenu
+                                                ? 'text-white'
+                                                : 'text-scout-green dark:text-emerald-400'
+                                        )}
+                                        aria-hidden="true"
+                                    />
+                                    <span className="relative z-10 flex flex-col items-start leading-tight text-left">
+                                        <span
+                                            className={cn(
+                                                isGroupRouteActive || showGroupMenu
+                                                    ? 'text-white'
+                                                    : 'text-emerald-950 dark:text-emerald-100'
+                                            )}
+                                        >
+                                            Il mio gruppo
+                                        </span>
                                         {currentUser.groupName && (
-                                            <span className="hidden lg:inline text-[10px] font-semibold text-gray-600 dark:text-gray-300 max-w-[140px] truncate">
+                                            <span
+                                                className={cn(
+                                                    'hidden lg:inline text-[10px] font-bold max-w-[140px] truncate',
+                                                    isGroupRouteActive || showGroupMenu
+                                                        ? 'text-white/90'
+                                                        : 'text-emerald-800/80 dark:text-emerald-300/80'
+                                                )}
+                                            >
                                                 {currentUser.groupName}
                                             </span>
                                         )}
                                     </span>
                                     {pendingRequestsCount > 0 && (
-                                        <span className="w-5 h-5 bg-amber-600 text-white rounded-full text-[11px] font-black flex items-center justify-center">
+                                        <span className="relative z-10 w-5 h-5 bg-amber-400 text-gray-950 border border-white rounded-full text-[11px] font-black flex items-center justify-center">
                                             {pendingRequestsCount}
                                         </span>
                                     )}
-                                    <ChevronDown size={15} className={cn('transition-transform', showGroupMenu && 'rotate-180')} aria-hidden="true" />
+                                    <ChevronDown
+                                        size={15}
+                                        className={cn(
+                                            'relative z-10 transition-transform',
+                                            showGroupMenu && 'rotate-180',
+                                            isGroupRouteActive || showGroupMenu ? 'text-white' : 'text-emerald-900 dark:text-emerald-200'
+                                        )}
+                                        aria-hidden="true"
+                                    />
                                 </button>
 
                                 {showGroupMenu && (
@@ -339,69 +414,48 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                                         <div
                                             role="menu"
                                             aria-label={`Strumenti gruppo ${currentUser.groupName || ''}`}
-                                            className="absolute right-0 mt-2 w-72 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-xl z-50 p-2 space-y-1 max-h-[80vh] overflow-y-auto"
+                                            className="orme-3d-panel absolute right-0 mt-2.5 w-[22rem] sm:w-[27rem] bg-[#FAF8F4] dark:bg-gray-850 border-2 border-emerald-300 dark:border-emerald-800 rounded-3xl shadow-2xl z-50 p-3.5 space-y-3 max-h-[82vh] overflow-y-auto"
                                         >
-                                            <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700 mb-1">
-                                                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-400">
-                                                    Area Riservata Gruppo
-                                                </p>
-                                                <p className="text-xs font-extrabold text-gray-900 dark:text-white truncate">
-                                                    {currentUser.groupName || 'Gruppo attivo'}
-                                                </p>
+                                            <div className="px-2 pb-2.5 border-b border-emerald-200/80 dark:border-gray-700 flex items-center justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <p className="text-[10px] font-black uppercase tracking-wider text-scout-green-dark dark:text-emerald-300">
+                                                        Bacheca Strumenti Co.Ca.
+                                                    </p>
+                                                    <p className="text-sm font-black text-gray-900 dark:text-white truncate">
+                                                        {currentUser.groupName || 'Gruppo attivo'}
+                                                    </p>
+                                                </div>
+                                                <ScoutCrestSvg type="campfire" active={true} className="w-9 h-5.5 shrink-0" />
                                             </div>
-                                            {activeGroupItems.map((item) =>
-                                                item.action ? (
-                                                    <button
-                                                        key={item.label}
-                                                        type="button"
-                                                        role="menuitem"
-                                                        onClick={() => {
-                                                            closeGroupMenu(false);
-                                                            item.action?.();
-                                                        }}
-                                                        className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors w-full text-gray-800 dark:text-gray-200 font-semibold cursor-pointer text-left min-h-[40px]"
-                                                    >
-                                                        <item.icon size={16} className="shrink-0 text-scout-green dark:text-emerald-400" aria-hidden="true" />
-                                                        <span className="flex-1 min-w-0">
-                                                            <span className="block">{item.label}</span>
-                                                            {item.description && (
-                                                                <span className="block text-[10px] font-normal text-gray-500 dark:text-gray-400 truncate">
-                                                                    {item.description}
-                                                                </span>
-                                                            )}
-                                                        </span>
-                                                    </button>
-                                                ) : (
-                                                    <Link
-                                                        key={item.path}
-                                                        to={item.path}
-                                                        role="menuitem"
-                                                        onClick={() => closeGroupMenu(false)}
-                                                        className={cn(
-                                                            'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors w-full min-h-[44px]',
-                                                            location.pathname === item.path ||
-                                                            (item.path !== '/' && !item.path.startsWith('#') && location.pathname.startsWith(`${item.path}/`))
-                                                                ? 'text-scout-green-dark dark:text-emerald-300 font-bold bg-scout-green/10 dark:bg-emerald-950/30'
-                                                                : 'text-gray-800 dark:text-gray-200 font-semibold'
-                                                        )}
-                                                    >
-                                                        <item.icon size={16} className="shrink-0 text-scout-green dark:text-emerald-400" aria-hidden="true" />
-                                                        <span className="flex-1 min-w-0">
-                                                            <span className="block">{item.label}</span>
-                                                            {item.description && (
-                                                                <span className="block text-[10px] font-normal text-gray-500 dark:text-gray-400 truncate">
-                                                                    {item.description}
-                                                                </span>
-                                                            )}
-                                                        </span>
-                                                        {item.badgeCount ? (
-                                                            <span className="px-1.5 py-0.5 bg-amber-600 text-white rounded-full text-[10px] font-black">
-                                                                {item.badgeCount}
-                                                            </span>
-                                                        ) : null}
-                                                    </Link>
-                                                )
-                                            )}
+                                            <div className="grid grid-cols-2 gap-x-2.5 gap-y-4 pt-2">
+                                                {activeGroupItems.map((item) => {
+                                                    const isItemActive =
+                                                        !item.action &&
+                                                        (location.pathname === item.path ||
+                                                            (item.path !== '/' &&
+                                                                !item.path.startsWith('#') &&
+                                                                location.pathname.startsWith(`${item.path}/`)));
+                                                    return (
+                                                        <Scout3DChoiceButton
+                                                            key={item.label}
+                                                            role="menuitem"
+                                                            active={isItemActive}
+                                                            color={item.color}
+                                                            crest={item.crest}
+                                                            drape={item.drape}
+                                                            size="lg"
+                                                            badgeCount={item.badgeCount}
+                                                            to={item.action ? undefined : item.path}
+                                                            title={item.label}
+                                                            subtitle={item.description}
+                                                            onClick={() => {
+                                                                closeGroupMenu(false);
+                                                                item.action?.();
+                                                            }}
+                                                        />
+                                                    );
+                                                })}
+                                            </div>
                                         </div>
                                     </>
                                 )}
@@ -483,15 +537,18 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                             </>
                         )}
 
-                        {/* Bottone ACCEDI scritto chiaramente per l'ospite */}
+                        {/* Bottone ACCEDI 3D scritto chiaramente per l'ospite */}
                         {!currentUser && (
-                            <Link
+                            <Scout3DCtaButton
                                 to="/login"
-                                className="min-h-[44px] px-3.5 sm:px-4 py-2 bg-scout-green hover:bg-scout-green-dark text-white rounded-xl font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap"
+                                color="emerald"
+                                size="sm"
+                                drape="pine"
+                                icon={<LogIn size={16} aria-hidden="true" />}
+                                className="whitespace-nowrap"
                             >
-                                <LogIn size={17} aria-hidden="true" />
-                                <span>Accedi</span>
-                            </Link>
+                                Accedi
+                            </Scout3DCtaButton>
                         )}
                     </div>
                 </div>
@@ -506,99 +563,115 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 {children}
             </main>
 
-            {/* Navigazione Mobile Inferiore */}
+            {/* Navigazione Mobile Inferiore 3D Tattile */}
             <nav
-                className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-gray-800/95 backdrop-blur-md border-t border-gray-200 dark:border-gray-700 z-[50] pb-safe shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]"
+                className="md:hidden fixed bottom-0 left-0 right-0 bg-[#FAF8F4]/96 dark:bg-gray-850/96 backdrop-blur-md border-t-2 border-emerald-200/90 dark:border-gray-700 z-[50] pb-safe shadow-[0_-4px_12px_rgba(0,0,0,0.08)]"
                 aria-label="Navigazione mobile"
             >
                 {!currentUser ? (
-                    <div className="flex justify-around items-center h-16 px-1">
+                    <div className="flex justify-around items-center h-16 px-1.5 gap-1">
                         <Link
                             to="/"
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold',
-                                isCatalogActive ? 'text-scout-green-dark dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black transition-all',
+                                isCatalogActive
+                                    ? 'bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_3px_0_#0D4222] border border-emerald-900'
+                                    : 'text-gray-700 dark:text-gray-300'
                             )}
                             aria-current={isCatalogActive ? 'page' : undefined}
                         >
-                            <Search size={20} aria-hidden="true" />
-                            <span className="mt-0.5 leading-none">Trova un luogo</span>
+                            <Search size={19} aria-hidden="true" />
+                            <span className="mt-0.5 leading-none">Trova luogo</span>
                         </Link>
                         <Link
                             to="/guide"
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold',
-                                isGuideActive ? 'text-scout-green-dark dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black transition-all',
+                                isGuideActive
+                                    ? 'bg-gradient-to-b from-amber-500 to-amber-600 text-white shadow-[0_3px_0_#692D0C] border border-amber-900'
+                                    : 'text-gray-700 dark:text-gray-300'
                             )}
                             aria-current={isGuideActive ? 'page' : undefined}
                         >
-                            <HelpCircle size={20} aria-hidden="true" />
+                            <HelpCircle size={19} aria-hidden="true" />
                             <span className="mt-0.5 leading-none">Come funziona</span>
                         </Link>
                         <Link
                             to="/login"
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold',
-                                location.pathname === '/login' ? 'text-scout-green-dark dark:text-emerald-300' : 'text-scout-green-dark dark:text-emerald-400'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black transition-all',
+                                location.pathname === '/login'
+                                    ? 'bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_3px_0_#0D4222] border border-emerald-900'
+                                    : 'text-scout-green-dark dark:text-emerald-300'
                             )}
                         >
-                            <LogIn size={20} aria-hidden="true" />
+                            <LogIn size={19} aria-hidden="true" />
                             <span className="mt-0.5 leading-none">Accedi</span>
                         </Link>
                     </div>
                 ) : !isActiveMember ? (
-                    <div className="flex justify-around items-center h-16 px-1">
+                    <div className="flex justify-around items-center h-16 px-1.5 gap-1">
                         <Link
                             to="/"
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold',
-                                isCatalogActive ? 'text-scout-green-dark dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black transition-all',
+                                isCatalogActive
+                                    ? 'bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_3px_0_#0D4222] border border-emerald-900'
+                                    : 'text-gray-700 dark:text-gray-300'
                             )}
                         >
-                            <Search size={20} aria-hidden="true" />
-                            <span className="mt-0.5 leading-none">Trova un luogo</span>
+                            <Search size={19} aria-hidden="true" />
+                            <span className="mt-0.5 leading-none">Trova luogo</span>
                         </Link>
                         <Link
                             to="/verbali"
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold',
-                                isGroupRouteActive ? 'text-scout-green-dark dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black transition-all',
+                                isGroupRouteActive
+                                    ? 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-[0_3px_0_#063E61] border border-sky-950'
+                                    : 'text-gray-700 dark:text-gray-300'
                             )}
                         >
-                            <Users size={20} aria-hidden="true" />
+                            <Users size={19} aria-hidden="true" />
                             <span className="mt-0.5 leading-none">Il mio gruppo</span>
                         </Link>
                         <Link
                             to="/guide"
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold',
-                                isGuideActive ? 'text-scout-green-dark dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black transition-all',
+                                isGuideActive
+                                    ? 'bg-gradient-to-b from-amber-500 to-amber-600 text-white shadow-[0_3px_0_#692D0C] border border-amber-900'
+                                    : 'text-gray-700 dark:text-gray-300'
                             )}
                         >
-                            <HelpCircle size={20} aria-hidden="true" />
-                            <span className="mt-0.5 leading-none">Come funziona</span>
+                            <HelpCircle size={19} aria-hidden="true" />
+                            <span className="mt-0.5 leading-none">Aiuto</span>
                         </Link>
                         <Link
                             to="/profile"
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold',
-                                location.pathname === '/profile' ? 'text-scout-green-dark dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black transition-all',
+                                location.pathname === '/profile'
+                                    ? 'bg-gradient-to-b from-purple-500 to-purple-700 text-white shadow-[0_3px_0_#3E167A] border border-purple-950'
+                                    : 'text-gray-700 dark:text-gray-300'
                             )}
                         >
-                            <UserIcon size={20} aria-hidden="true" />
+                            <UserIcon size={19} aria-hidden="true" />
                             <span className="mt-0.5 leading-none">Profilo</span>
                         </Link>
                     </div>
                 ) : (
-                    <div className="flex justify-around items-center h-16 px-1">
+                    <div className="flex justify-around items-center h-16 px-1.5 gap-1">
                         <Link
                             to="/"
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold',
-                                isCatalogActive ? 'text-scout-green-dark dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black transition-all',
+                                isCatalogActive
+                                    ? 'bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_3px_0_#0D4222] border border-emerald-900'
+                                    : 'text-gray-700 dark:text-gray-300'
                             )}
                         >
-                            <Search size={20} aria-hidden="true" />
+                            <Search size={19} aria-hidden="true" />
                             <span className="mt-0.5 leading-none">Trova luogo</span>
                         </Link>
                         <button
@@ -607,14 +680,16 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                             onClick={() => setShowGroupMenu(true)}
                             aria-expanded={showGroupMenu}
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold cursor-pointer relative',
-                                isGroupRouteActive || showGroupMenu ? 'text-scout-green-dark dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black cursor-pointer relative transition-all',
+                                isGroupRouteActive || showGroupMenu
+                                    ? 'bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_3px_0_#0D4222] border border-emerald-900'
+                                    : 'text-gray-700 dark:text-gray-300'
                             )}
                         >
                             <div className="relative">
-                                <Users size={20} aria-hidden="true" />
+                                <Users size={19} aria-hidden="true" />
                                 {pendingRequestsCount > 0 && (
-                                    <span className="absolute -top-1.5 -right-2 w-4 h-4 bg-amber-600 text-white rounded-full text-[9px] font-black flex items-center justify-center">
+                                    <span className="absolute -top-1.5 -right-2.5 w-4 h-4 bg-amber-400 text-gray-950 border border-white rounded-full text-[9px] font-black flex items-center justify-center">
                                         {pendingRequestsCount}
                                     </span>
                                 )}
@@ -624,28 +699,32 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                         <Link
                             to="/guide"
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold',
-                                isGuideActive ? 'text-scout-green-dark dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black transition-all',
+                                isGuideActive
+                                    ? 'bg-gradient-to-b from-amber-500 to-amber-600 text-white shadow-[0_3px_0_#692D0C] border border-amber-900'
+                                    : 'text-gray-700 dark:text-gray-300'
                             )}
                         >
-                            <HelpCircle size={20} aria-hidden="true" />
+                            <HelpCircle size={19} aria-hidden="true" />
                             <span className="mt-0.5 leading-none">Aiuto</span>
                         </Link>
                         <Link
                             to="/profile"
                             className={cn(
-                                'flex flex-col items-center justify-center flex-1 h-full min-h-[48px] text-[11px] font-bold',
-                                location.pathname === '/profile' ? 'text-scout-green-dark dark:text-emerald-300' : 'text-gray-600 dark:text-gray-300'
+                                'flex flex-col items-center justify-center flex-1 min-h-[48px] rounded-xl py-1 text-[11px] font-black transition-all',
+                                location.pathname === '/profile'
+                                    ? 'bg-gradient-to-b from-purple-500 to-purple-700 text-white shadow-[0_3px_0_#3E167A] border border-purple-950'
+                                    : 'text-gray-700 dark:text-gray-300'
                             )}
                         >
-                            <UserIcon size={20} aria-hidden="true" />
+                            <UserIcon size={19} aria-hidden="true" />
                             <span className="mt-0.5 leading-none">Profilo</span>
                         </Link>
                     </div>
                 )}
             </nav>
 
-            {/* Foglio Mobile "Il mio gruppo" (SOLO per membri attivi) */}
+            {/* Foglio Mobile 3D Illustrato "Il mio gruppo" (SOLO per membri attivi) */}
             {showGroupMenu && isActiveMember && (
                 <div
                     className="md:hidden fixed inset-0 z-[60] flex items-end justify-center"
@@ -654,122 +733,76 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                     aria-labelledby="mobile-group-sheet-title"
                 >
                     <div className="fixed inset-0 bg-black/60 backdrop-blur-xs" onClick={() => closeGroupMenu(true)} />
-                    <div className="bg-white dark:bg-gray-800 w-full max-h-[85vh] overflow-y-auto rounded-t-[2rem] border-t border-gray-200 dark:border-gray-700 p-5 pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] z-[70] shadow-2xl space-y-4">
-                        <div className="w-12 h-1 bg-gray-300 dark:bg-gray-600 rounded-full mx-auto mb-1 shrink-0" />
+                    <div className="bg-[#FAF8F4] dark:bg-gray-850 w-full max-h-[86vh] overflow-y-auto rounded-t-[2rem] border-t-2 border-emerald-300 dark:border-emerald-800 p-5 pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] z-[70] shadow-2xl space-y-4">
+                        <div className="w-12 h-1.5 bg-emerald-300 dark:bg-gray-600 rounded-full mx-auto mb-1 shrink-0" />
 
-                        <div className="flex justify-between items-center pb-2 border-b border-gray-100 dark:border-gray-700">
-                            <div>
-                                <h3 id="mobile-group-sheet-title" className="font-extrabold text-gray-900 dark:text-white text-base">
-                                    Il mio gruppo
-                                </h3>
-                                {currentUser?.groupName && (
-                                    <p className="text-xs font-bold text-scout-green-dark dark:text-emerald-300">
-                                        {currentUser.groupName}
-                                    </p>
-                                )}
+                        <div className="flex justify-between items-center pb-2.5 border-b border-emerald-200/80 dark:border-gray-700">
+                            <div className="flex items-center gap-2.5">
+                                <ScoutCrestSvg type="campfire" active={true} className="w-10 h-6" />
+                                <div>
+                                    <h3 id="mobile-group-sheet-title" className="font-black text-gray-900 dark:text-white text-base leading-tight">
+                                        Il mio gruppo
+                                    </h3>
+                                    {currentUser?.groupName && (
+                                        <p className="text-xs font-extrabold text-scout-green-dark dark:text-emerald-300">
+                                            {currentUser.groupName}
+                                        </p>
+                                    )}
+                                </div>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => closeGroupMenu(true)}
-                                className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full text-gray-600 dark:text-gray-300 cursor-pointer"
+                                className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-gray-200/70 dark:hover:bg-gray-700 rounded-full text-gray-700 dark:text-gray-300 cursor-pointer"
                                 aria-label="Chiudi menu Il mio gruppo"
                             >
                                 <X size={20} />
                             </button>
                         </div>
 
-                        <div className="space-y-2 py-1">
+                        <div className="grid grid-cols-2 gap-x-2.5 gap-y-4 pt-2">
                             {activeGroupItems.map((item) => {
                                 const isActive =
-                                    location.pathname === item.path ||
-                                    (item.path !== '/' && !item.path.startsWith('#') && location.pathname.startsWith(`${item.path}/`));
-                                if (item.action) {
-                                    return (
-                                        <button
-                                            key={item.label}
-                                            type="button"
-                                            onClick={() => {
-                                                closeGroupMenu(false);
-                                                item.action?.();
-                                            }}
-                                            className="w-full flex items-center justify-between p-3.5 rounded-2xl border bg-gray-50 dark:bg-gray-900/50 border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer text-left min-h-[56px]"
-                                        >
-                                            <div className="flex items-center gap-3.5">
-                                                <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-gray-200/70 dark:bg-gray-700 text-gray-700 dark:text-gray-200">
-                                                    <item.icon size={20} aria-hidden="true" />
-                                                </div>
-                                                <div className="flex flex-col text-left">
-                                                    <span className="text-sm font-bold leading-none">{item.label}</span>
-                                                    <span className="text-xs text-gray-600 dark:text-gray-300 mt-1 font-medium leading-tight">
-                                                        {item.description}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                            <ChevronRight size={16} className="text-gray-500 shrink-0" aria-hidden="true" />
-                                        </button>
-                                    );
-                                }
+                                    !item.action &&
+                                    (location.pathname === item.path ||
+                                        (item.path !== '/' && !item.path.startsWith('#') && location.pathname.startsWith(`${item.path}/`)));
                                 return (
-                                    <Link
-                                        key={item.path}
-                                        to={item.path}
-                                        onClick={() => closeGroupMenu(false)}
-                                        className={cn(
-                                            'flex items-center justify-between p-3.5 rounded-2xl border min-h-[56px]',
-                                            isActive
-                                                ? 'bg-scout-green/10 dark:bg-emerald-950/30 border-scout-green text-scout-green-dark dark:text-emerald-300 font-extrabold'
-                                                : 'bg-gray-50 dark:bg-gray-900/50 border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800'
-                                        )}
-                                    >
-                                        <div className="flex items-center gap-3.5">
-                                            <div
-                                                className={cn(
-                                                    'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
-                                                    isActive ? 'bg-scout-green text-white' : 'bg-gray-200/70 dark:bg-gray-700 text-gray-700 dark:text-gray-200'
-                                                )}
-                                            >
-                                                <item.icon size={20} aria-hidden="true" />
-                                            </div>
-                                            <div className="flex flex-col text-left">
-                                                <span className="text-sm font-bold leading-none flex items-center gap-2">
-                                                    {item.label}
-                                                    {item.badgeCount ? (
-                                                        <span className="px-1.5 py-0.5 bg-amber-600 text-white rounded-full text-[10px] font-black">
-                                                            {item.badgeCount}
-                                                        </span>
-                                                    ) : null}
-                                                </span>
-                                                <span className="text-xs text-gray-600 dark:text-gray-300 mt-1 font-medium leading-tight">
-                                                    {item.description}
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <ChevronRight size={16} className={cn('shrink-0', isActive ? 'text-scout-green' : 'text-gray-500')} aria-hidden="true" />
-                                    </Link>
+                                    <Scout3DChoiceButton
+                                        key={item.label}
+                                        active={isActive}
+                                        color={item.color}
+                                        crest={item.crest}
+                                        drape={item.drape}
+                                        size="lg"
+                                        badgeCount={item.badgeCount}
+                                        to={item.action ? undefined : item.path}
+                                        title={item.label}
+                                        subtitle={item.description}
+                                        onClick={() => {
+                                            closeGroupMenu(false);
+                                            item.action?.();
+                                        }}
+                                    />
                                 );
                             })}
+                        </div>
 
-                            <button
-                                type="button"
+                        <div className="pt-1">
+                            <Scout3DCtaButton
+                                color="emerald"
+                                variant="surface"
+                                size="md"
+                                drape="pine"
+                                icon={<Share2 size={17} aria-hidden="true" />}
+                                trailingIcon={<ChevronRight size={15} aria-hidden="true" />}
                                 onClick={() => {
                                     closeGroupMenu(false);
                                     setShowShareModal(true);
                                 }}
-                                className="w-full flex items-center justify-between p-3.5 rounded-2xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer text-left min-h-[56px]"
+                                className="w-full"
                             >
-                                <div className="flex items-center gap-3.5">
-                                    <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-300 flex items-center justify-center shrink-0">
-                                        <Share2 size={20} aria-hidden="true" />
-                                    </div>
-                                    <div className="flex flex-col text-left">
-                                        <span className="text-sm font-bold leading-none">Invita un Capo Scout</span>
-                                        <span className="text-xs text-gray-600 dark:text-gray-300 mt-1 font-medium leading-tight">
-                                            Condividi Orme con capi di qualsiasi associazione
-                                        </span>
-                                    </div>
-                                </div>
-                                <ChevronRight size={16} className="text-gray-500 shrink-0" aria-hidden="true" />
-                            </button>
+                                Invita un Capo Scout su Orme
+                            </Scout3DCtaButton>
                         </div>
                     </div>
                 </div>

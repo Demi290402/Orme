@@ -24,7 +24,7 @@ import { getAllUsers, getUser, isActiveGroupMember } from '@/lib/data';
 import UserAvatar from '@/components/UserAvatar';
 import { LEVELS } from '@/lib/gamification';
 import { cn } from '@/lib/utils';
-import { Link } from 'react-router-dom';
+import { Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 
 export default function Guide() {
     const [users, setUsers] = useState<User[]>([]);
@@ -68,29 +68,41 @@ export default function Guide() {
 
     return (
         <div className="space-y-8 pb-24">
-            <div className="text-center py-6 space-y-2">
-                <h1 className="text-3xl font-bold text-scout-green dark:text-emerald-400">Come funziona Orme</h1>
-                <p className="text-gray-600 dark:text-gray-300 max-w-2xl mx-auto text-sm">
-                    Catalogo nazionale dei luoghi scout aperto a tutte le associazioni, affiancato da un'area riservata per la gestione interna del tuo gruppo.
-                </p>
-                <div className="pt-2 flex flex-wrap justify-center gap-3">
-                    <Link
-                        to="/"
-                        className="px-4 py-2.5 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white text-xs font-bold shadow-xs transition-all"
-                    >
-                        Vai a Trova un luogo
-                    </Link>
-                    <Link
-                        to="/add"
-                        className="px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 text-xs font-bold hover:border-scout-green transition-all"
-                    >
-                        Proponi un nuovo luogo
-                    </Link>
-                </div>
-            </div>
+            <ScoutPageHero
+                badge="Guida & Manuale Scout"
+                title="Come funziona Orme"
+                subtitle="Catalogo nazionale dei luoghi scout aperto a tutte le associazioni, affiancato da un'area riservata per la gestione interna del tuo gruppo."
+                color="amber"
+                crest="lantern"
+                drape="stars"
+                actions={
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <Scout3DCtaButton
+                            to="/"
+                            color="emerald"
+                            size="sm"
+                            drape="contours"
+                            chevronFlow={true}
+                            icon={<Search size={15} />}
+                        >
+                            Trova un luogo
+                        </Scout3DCtaButton>
+                        <Scout3DCtaButton
+                            to="/add"
+                            color="amber"
+                            variant="surface"
+                            size="sm"
+                            drape="footprints"
+                            icon={<PlusCircle size={15} />}
+                        >
+                            Proponi un luogo
+                        </Scout3DCtaButton>
+                    </div>
+                }
+            />
 
             {/* 1. Come usare l'app */}
-            <section className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 animate-in slide-in-from-top-4 duration-200">
+            <section className="orme-3d-panel bg-white dark:bg-gray-800 p-6 rounded-3xl border-2 border-amber-200/80 dark:border-gray-700 animate-in slide-in-from-top-4 duration-200">
                 <h2 className="text-xl font-bold text-scout-brown dark:text-amber-500 mb-2 flex items-center gap-2">
                     <BookOpen /> Come usare l'app
                 </h2>

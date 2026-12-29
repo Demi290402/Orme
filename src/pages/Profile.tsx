@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import UserAvatar from '@/components/UserAvatar';
 import { cn, getDefaultCover } from '@/lib/utils';
 import { compressAvatar, compressCover } from '@/lib/imageCompression';
+import { Scout3DCtaButton } from '@/components/ui/ScoutTactile';
 
 // =====================================================
 // VALIDATION HELPERS
@@ -502,28 +503,33 @@ export default function Profile() {
                             </div>
 
                         <div className="flex flex-col sm:flex-row gap-2.5">
-                            <button
+                            <Scout3DCtaButton
+                                color="sky"
+                                variant="surface"
+                                size="sm"
+                                drape="contours"
+                                icon={<Compass size={15} />}
                                 onClick={handleOpenTransfer}
-                                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 px-3.5 py-2 rounded-xl font-bold shadow-xs hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center justify-center gap-1.5 text-xs transition-all cursor-pointer"
                                 title="Cambia Gruppo Scout o richiedi trasferimento"
                             >
-                                <Compass size={15} />
                                 Cambia Gruppo
-                            </button>
-                            <button
+                            </Scout3DCtaButton>
+                            <Scout3DCtaButton
+                                color="emerald"
+                                size="sm"
+                                drape="pine"
+                                icon={<Edit2 size={15} />}
                                 onClick={() => setIsEditing(true)}
-                                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 px-4 py-2 rounded-xl font-bold shadow-xs hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center justify-center gap-1.5 text-xs transition-all cursor-pointer"
                             >
-                                <Edit2 size={15} />
                                 Modifica Profilo
-                            </button>
+                            </Scout3DCtaButton>
                         </div>
                     </div>
                 </div>
             </div>
 
-            {/* Level Progress */}
-            <div className="mx-6 mb-8 bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
+            {/* Level Progress 3D */}
+            <div className="mx-6 mb-8 orme-3d-panel bg-white dark:bg-gray-800 p-6 rounded-3xl border-2 border-emerald-200/80 dark:border-gray-700">
                 <div className="flex justify-between items-end mb-2">
                     <div>
                         <span className="text-sm text-gray-500 dark:text-gray-400">Livello Attuale</span>

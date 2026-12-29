@@ -27,14 +27,21 @@ import {
 } from '@/lib/cambusa/service';
 import { duplicateCambusaPlan } from '@/lib/cambusa/planDefaults';
 import { calculateShoppingSummary } from '@/lib/cambusa/shopping';
+import {
+    Scout3DChoiceButton,
+    Scout3DCtaButton,
+    ScoutCornerDrapeSvg,
+    ScoutCrestSvg,
+} from '@/components/ui/ScoutTactile';
+import { getBrancaScoutTheme } from '@/components/ui/scoutTactileTokens';
 import { cn } from '@/lib/utils';
 
 const STATUS_BADGES: Record<CambusaPlanListEntry['stato'], { label: string; cls: string }> = {
-    bozza: { label: 'Bozza', cls: 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200' },
-    confermato: { label: 'Menu pronto', cls: 'bg-sky-100 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200' },
-    in_spesa: { label: 'In spesa', cls: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200' },
-    in_campo: { label: 'Al campo', cls: 'bg-purple-100 text-purple-900 dark:bg-purple-950/60 dark:text-purple-200' },
-    archiviato: { label: 'Archiviata', cls: 'bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-200' },
+    bozza: { label: 'Bozza', cls: 'bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700' },
+    confermato: { label: 'Menu pronto', cls: 'bg-sky-100 text-sky-900 border border-sky-300 dark:bg-sky-950/60 dark:text-sky-200 dark:border-sky-700' },
+    in_spesa: { label: 'In spesa', cls: 'bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700' },
+    in_campo: { label: 'Al campo', cls: 'bg-purple-100 text-purple-900 border border-purple-300 dark:bg-purple-950/60 dark:text-purple-200 dark:border-purple-700' },
+    archiviato: { label: 'Archiviata', cls: 'bg-gray-200 text-gray-800 border border-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:border-gray-600' },
 };
 
 export function CambusaLanding() {
@@ -155,7 +162,7 @@ export function CambusaLanding() {
             {!online && (
                 <div
                     role="status"
-                    className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-4 py-3 flex items-center gap-3 text-xs sm:text-sm font-bold text-amber-900 dark:text-amber-200"
+                    className="orme-3d-panel rounded-2xl bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800 px-4 py-3 flex items-center gap-3 text-xs sm:text-sm font-bold text-amber-900 dark:text-amber-200"
                 >
                     <WifiOff size={18} className="shrink-0" aria-hidden="true" />
                     <span>
@@ -167,7 +174,7 @@ export function CambusaLanding() {
             {feedback && (
                 <div
                     role="status"
-                    className="rounded-2xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm font-bold text-sky-900 dark:text-sky-200"
+                    className="orme-3d-panel rounded-2xl bg-sky-50 dark:bg-sky-950/50 border-2 border-sky-300 dark:border-sky-800 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm font-bold text-sky-900 dark:text-sky-200"
                 >
                     <span>{feedback}</span>
                     <button
@@ -180,11 +187,18 @@ export function CambusaLanding() {
                 </div>
             )}
 
-            {/* Hero Cambusa */}
-            <section className="bg-[#FAF8F4] dark:bg-gray-800 border border-emerald-200/80 dark:border-gray-700 rounded-3xl p-5 sm:p-7 shadow-xs overflow-hidden space-y-5">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            {/* Hero 3D Cambusa */}
+            <section className="orme-3d-panel relative bg-gradient-to-br from-[#F4FBF6] via-[#FAF8F4] to-white dark:from-emerald-950/40 dark:via-gray-850 dark:to-gray-800 border-2 border-emerald-300/90 dark:border-emerald-800/80 rounded-3xl p-5 sm:p-7 overflow-hidden space-y-6">
+                <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0">
+                    <ScoutCornerDrapeSvg type="pine" color="emerald" active={false} className="w-28 h-20" />
+                </span>
+
+                <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0">
-                        <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-3xl bg-white border border-amber-200/80 shadow-sm p-2 mx-auto sm:mx-0 shrink-0 flex items-center justify-center">
+                        <div className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-3xl bg-white dark:bg-gray-900 border-2 border-amber-300 dark:border-amber-700 shadow-[0_4px_0_rgba(217,119,6,0.28)] p-2 mx-auto sm:mx-0 shrink-0 flex items-center justify-center">
+                            <span className="pointer-events-none absolute -top-3.5 left-3 z-10">
+                                <ScoutCrestSvg type="campfire" active={true} className="w-10 h-6" />
+                            </span>
                             <img
                                 src="/images/cambusa/mascot-sacca.jpg"
                                 alt="Mascotte sacca della cambusa Orme"
@@ -192,8 +206,8 @@ export function CambusaLanding() {
                             />
                         </div>
                         <div className="space-y-2 text-center sm:text-left min-w-0">
-                            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-scout-green/12 text-scout-green-dark dark:bg-emerald-950/60 dark:text-emerald-300 text-xs font-extrabold">
-                                <CookingPot size={15} aria-hidden="true" />
+                            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100/90 text-emerald-950 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700 text-xs font-black uppercase tracking-wide">
+                                <CookingPot size={14} aria-hidden="true" />
                                 <span>Cambusa Orme</span>
                             </div>
                             <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
@@ -203,33 +217,41 @@ export function CambusaLanding() {
                                         : 'La tua cambusa è pronta a partire'
                                     : 'Cosa mettiamo in cambusa oggi?'}
                             </h1>
-                            <p className="text-sm text-gray-600 dark:text-gray-300 max-w-xl">
-                                Piatti da campo, porzioni automatiche, esigenze riservate e lista della spesa per reparti.
+                            <p className="text-sm text-gray-700 dark:text-gray-300 font-medium max-w-xl">
+                                Piatti da campo per portate, porzioni automatiche, esigenze riservate e lista della spesa per reparti.
                             </p>
                         </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 w-full lg:w-auto lg:max-w-xs lg:shrink-0">
+                    <div className="flex flex-col sm:flex-row lg:flex-col gap-3 w-full lg:w-72 xl:w-80 lg:shrink-0 pt-2 sm:pt-0 min-w-0">
                         {priorityPlan && (
-                            <button
-                                type="button"
+                            <Scout3DCtaButton
+                                color="emerald"
+                                size="lg"
+                                crest="backpack_rope"
+                                drape="pine"
+                                chevronFlow={true}
+                                icon={<ShoppingBasket size={18} aria-hidden="true" />}
                                 onClick={() => handleOpenPlan(priorityPlan)}
-                                className="min-h-[48px] px-4 py-3 rounded-2xl bg-scout-green hover:bg-scout-green-dark text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer text-center"
+                                title={priorityPlan.titolo}
+                                className="w-full min-w-0"
                             >
-                                <ShoppingBasket size={18} className="shrink-0" aria-hidden="true" />
-                                <span className="break-words">
-                                    {priorityPlan.callerPermesso === 'solo_spesa'
-                                        ? `Apri spesa · ${priorityPlan.titolo}`
-                                        : priorityPlan.stato === 'in_spesa'
-                                        ? `Riprendi la spesa · ${priorityPlan.titolo}`
-                                        : priorityPlan.stato === 'in_campo'
-                                        ? `Oggi in cucina · ${priorityPlan.titolo}`
-                                        : `Apri ${priorityPlan.titolo}`}
-                                </span>
-                            </button>
+                                {priorityPlan.callerPermesso === 'solo_spesa'
+                                    ? `Apri spesa · ${priorityPlan.titolo}`
+                                    : priorityPlan.stato === 'in_spesa'
+                                    ? `Riprendi spesa · ${priorityPlan.titolo}`
+                                    : priorityPlan.stato === 'in_campo'
+                                    ? `Oggi in cucina · ${priorityPlan.titolo}`
+                                    : `Apri ${priorityPlan.titolo}`}
+                            </Scout3DCtaButton>
                         )}
-                        <button
-                            type="button"
+                        <Scout3DCtaButton
+                            color={priorityPlan ? 'amber' : 'emerald'}
+                            variant={priorityPlan ? 'surface' : 'solid'}
+                            size="lg"
+                            crest={priorityPlan ? undefined : 'campfire'}
+                            drape="footprints"
+                            icon={<Plus size={18} aria-hidden="true" />}
                             onClick={() => {
                                 if (!online) {
                                     setFeedback('Serve la connessione per creare una nuova cambusa.');
@@ -237,193 +259,242 @@ export function CambusaLanding() {
                                 }
                                 navigate('/cambusa/nuova');
                             }}
-                            className={cn(
-                                'min-h-[48px] px-5 py-3 rounded-2xl font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer',
-                                priorityPlan
-                                    ? 'bg-white dark:bg-gray-900 text-scout-green-dark dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
-                                    : 'bg-scout-green hover:bg-scout-green-dark text-white shadow-sm'
-                            )}
+                            className="w-full"
                         >
-                            <Plus size={18} className="shrink-0" aria-hidden="true" />
-                            <span>Nuova cambusa</span>
-                        </button>
+                            Nuova cambusa
+                        </Scout3DCtaButton>
                     </div>
                 </div>
 
-                {/* Avvio rapido per branca / stile di uscita */}
+                {/* Avvio rapido 3D illustrato per Branca / Stile di Uscita */}
                 {online && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-emerald-200/60 dark:border-gray-700">
-                        {[
-                            { label: 'Caccia L/C', sub: 'Branco in casa', branca: 'L/C', attivita: 'caccia', pill: 'bg-[#FDD835] text-gray-900' },
-                            { label: 'Campo E/G', sub: 'Angoli & squadriglie', branca: 'E/G', attivita: 'campo_eg', pill: 'bg-[#2E7D32] text-white' },
-                            { label: 'Route R/S', sub: 'Zaino & fornellino', branca: 'R/S', attivita: 'route', pill: 'bg-[#C62828] text-white' },
-                            { label: 'Uscita Gruppo', sub: 'Tavolata comune', branca: 'Gruppo', attivita: 'pasto_comune', pill: 'bg-[#0369A1] text-white' },
-                        ].map((preset) => (
-                            <button
-                                key={preset.label}
-                                type="button"
-                                onClick={() =>
-                                    navigate(`/cambusa/nuova?branca=${encodeURIComponent(preset.branca)}&attivita=${encodeURIComponent(preset.attivita)}`)
-                                }
-                                className="rounded-2xl bg-white dark:bg-gray-900/70 border border-gray-200 dark:border-gray-700 hover:border-scout-green p-3 text-left transition-all flex items-center justify-between gap-2 min-h-[56px] cursor-pointer"
-                            >
-                                <div className="min-w-0">
-                                    <span className={cn('inline-block px-2 py-0.5 rounded-md text-[10px] font-black', preset.pill)}>
-                                        {preset.branca}
-                                    </span>
-                                    <p className="text-xs font-extrabold text-gray-900 dark:text-white truncate mt-1">
-                                        {preset.label}
-                                    </p>
-                                    <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">
-                                        {preset.sub}
-                                    </p>
-                                </div>
-                                <ArrowRight size={14} className="text-scout-green shrink-0" aria-hidden="true" />
-                            </button>
-                        ))}
+                    <div className="relative z-10 space-y-2.5 pt-3 border-t border-emerald-200/70 dark:border-gray-700">
+                        <p className="text-[11px] font-black uppercase tracking-wider text-emerald-900/80 dark:text-emerald-300/80 px-0.5">
+                            Avvio rapido per branca
+                        </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-4 pt-2.5">
+                            {(
+                                [
+                                    {
+                                        label: 'Caccia L/C',
+                                        sub: 'Branco in casa o VdB',
+                                        branca: 'L/C',
+                                        attivita: 'caccia',
+                                        color: 'amber',
+                                        crest: 'wolf_ears',
+                                        drape: 'footprints',
+                                    },
+                                    {
+                                        label: 'Campo E/G',
+                                        sub: 'Angoli & squadriglie',
+                                        branca: 'E/G',
+                                        attivita: 'campo_eg',
+                                        color: 'emerald',
+                                        crest: 'tent',
+                                        drape: 'pine',
+                                    },
+                                    {
+                                        label: 'Route R/S',
+                                        sub: 'Zaino & fornellino',
+                                        branca: 'R/S',
+                                        attivita: 'route',
+                                        color: 'crimson',
+                                        crest: 'rover_fork',
+                                        drape: 'contours',
+                                    },
+                                    {
+                                        label: 'Uscita Gruppo',
+                                        sub: 'Tavolata comune',
+                                        branca: 'Gruppo',
+                                        attivita: 'pasto_comune',
+                                        color: 'sky',
+                                        crest: 'campfire',
+                                        drape: 'rope',
+                                    },
+                                ] as const
+                            ).map((preset) => (
+                                <Scout3DChoiceButton
+                                    key={preset.label}
+                                    active={false}
+                                    color={preset.color}
+                                    crest={preset.crest}
+                                    drape={preset.drape}
+                                    size="lg"
+                                    title={preset.label}
+                                    subtitle={preset.sub}
+                                    onClick={() =>
+                                        navigate(
+                                            `/cambusa/nuova?branca=${encodeURIComponent(preset.branca)}&attivita=${encodeURIComponent(preset.attivita)}`
+                                        )
+                                    }
+                                />
+                            ))}
+                        </div>
                     </div>
                 )}
             </section>
 
             {/* Cambuse Attive e Bozze */}
             {loading ? (
-                <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-8 text-center text-sm text-gray-500 dark:text-gray-400">
+                <div className="orme-3d-panel bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-3xl p-8 text-center text-sm font-bold text-gray-500 dark:text-gray-400">
                     Caricamento cambuse del gruppo...
                 </div>
-            ) : activePlans.length > 0 && (
-                <section className="space-y-3">
-                    <h2 className="text-base font-extrabold text-gray-900 dark:text-white px-1">
-                        Attive e bozze ({activePlans.length})
-                    </h2>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {activePlans.map((p) => {
-                            const status = STATUS_BADGES[p.stato];
-                            const isOnlyShop = p.callerPermesso === 'solo_spesa';
-                            return (
-                                <article
-                                    key={p.id}
-                                    className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-5 flex flex-col justify-between gap-4 shadow-xs"
-                                >
-                                    <div className="space-y-2.5">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2">
-                                                <span
-                                                    className="px-2.5 py-0.5 rounded-lg text-[11px] font-black"
-                                                    style={{
-                                                        backgroundColor: getColorByBranca(p.branca),
-                                                        color: p.branca === 'L/C' ? '#1F2937' : '#FFFFFF',
-                                                    }}
-                                                >
-                                                    {p.branca}
-                                                </span>
-                                                <span className={cn('px-2.5 py-0.5 rounded-lg text-[11px] font-bold', status.cls)}>
-                                                    {status.label}
-                                                </span>
-                                                {isOnlyShop && (
-                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-100 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200 text-[11px] font-bold">
-                                                        <Lock size={11} aria-hidden="true" />
-                                                        Solo spesa
+            ) : (
+                activePlans.length > 0 && (
+                    <section className="space-y-3">
+                        <h2 className="text-base font-black text-gray-900 dark:text-white px-1 flex items-center gap-2">
+                            <span>Attive e bozze ({activePlans.length})</span>
+                        </h2>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {activePlans.map((p) => {
+                                const status = STATUS_BADGES[p.stato];
+                                const isOnlyShop = p.callerPermesso === 'solo_spesa';
+                                const bTheme = getBrancaScoutTheme(p.branca);
+                                return (
+                                    <article
+                                        key={p.id}
+                                        className="orme-3d-panel relative overflow-hidden bg-white dark:bg-gray-800 border-2 border-gray-250 dark:border-gray-700 rounded-3xl p-5 flex flex-col justify-between gap-4"
+                                    >
+                                        <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0">
+                                            <ScoutCornerDrapeSvg type={bTheme.drape} color={bTheme.color} active={false} className="w-16 h-11" />
+                                        </span>
+
+                                        <div className="relative z-10 space-y-2.5">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2">
+                                                    <span
+                                                        className="px-2.5 py-0.5 rounded-lg text-[11px] font-black shadow-2xs"
+                                                        style={{
+                                                            backgroundColor: getColorByBranca(p.branca),
+                                                            color: p.branca === 'L/C' ? '#1F2937' : '#FFFFFF',
+                                                        }}
+                                                    >
+                                                        {p.branca}
+                                                    </span>
+                                                    <span className={cn('px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold', status.cls)}>
+                                                        {status.label}
+                                                    </span>
+                                                    {isOnlyShop && (
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-100 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200 text-[11px] font-bold">
+                                                            <Lock size={11} aria-hidden="true" />
+                                                            Solo spesa
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {p.hasOfflineCopy && (
+                                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                                        <CheckCircle2 size={13} aria-hidden="true" />
+                                                        Offline
                                                     </span>
                                                 )}
                                             </div>
-                                            {p.hasOfflineCopy && (
-                                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-                                                    <CheckCircle2 size={13} aria-hidden="true" />
-                                                    Disponibile offline
-                                                </span>
+
+                                            <div>
+                                                <h3 className="text-lg font-black text-gray-900 dark:text-white leading-snug">
+                                                    {p.titolo}
+                                                </h3>
+                                                <p className="text-xs font-bold text-gray-600 dark:text-gray-300 mt-0.5">
+                                                    {formatDateRangeIt(p.dataInizio, p.dataFine)} · Rev. {p.revisione}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="relative z-10 flex flex-wrap items-center gap-2 pt-3 border-t border-gray-100 dark:border-gray-700/80">
+                                            <Scout3DCtaButton
+                                                color="emerald"
+                                                size="sm"
+                                                drape="pine"
+                                                trailingIcon={<ArrowRight size={15} aria-hidden="true" />}
+                                                onClick={() => handleOpenPlan(p)}
+                                                className="flex-1"
+                                            >
+                                                {isOnlyShop ? 'Apri lista spesa' : 'Apri cambusa'}
+                                            </Scout3DCtaButton>
+                                            {!isOnlyShop && (
+                                                <>
+                                                    <Scout3DCtaButton
+                                                        color="slate"
+                                                        variant="surface"
+                                                        size="sm"
+                                                        onClick={() => handleOpenPlan(p, `/cambusa/${p.id}/modifica`)}
+                                                        ariaLabel={`Impostazioni guidate di ${p.titolo}`}
+                                                        title="Impostazioni guidate"
+                                                        className="px-3"
+                                                    >
+                                                        <Edit3 size={15} />
+                                                    </Scout3DCtaButton>
+                                                    <Scout3DCtaButton
+                                                        color="slate"
+                                                        variant="surface"
+                                                        size="sm"
+                                                        disabled={busyId === p.id}
+                                                        onClick={() => void handleDuplicate(p)}
+                                                        ariaLabel={`Duplica ${p.titolo}`}
+                                                        title="Duplica senza spunte né vincoli riservati"
+                                                        className="px-3"
+                                                    >
+                                                        <Copy size={15} />
+                                                    </Scout3DCtaButton>
+                                                    <Scout3DCtaButton
+                                                        color="crimson"
+                                                        variant="surface"
+                                                        size="sm"
+                                                        disabled={busyId === p.id}
+                                                        onClick={() => void handleDelete(p)}
+                                                        ariaLabel={`Elimina ${p.titolo}`}
+                                                        title="Elimina"
+                                                        className="px-3"
+                                                    >
+                                                        <Trash2 size={15} />
+                                                    </Scout3DCtaButton>
+                                                </>
                                             )}
                                         </div>
-
-                                        <div>
-                                            <h3 className="text-lg font-extrabold text-gray-900 dark:text-white leading-snug">
-                                                {p.titolo}
-                                            </h3>
-                                            <p className="text-xs font-medium text-gray-600 dark:text-gray-300 mt-0.5">
-                                                {formatDateRangeIt(p.dataInizio, p.dataFine)} · Rev. {p.revisione}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100 dark:border-gray-700/80">
-                                        <button
-                                            type="button"
-                                            onClick={() => handleOpenPlan(p)}
-                                            className="flex-1 min-h-[44px] px-4 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                                        >
-                                            <span>{isOnlyShop ? 'Apri lista spesa' : 'Apri cambusa'}</span>
-                                            <ArrowRight size={15} aria-hidden="true" />
-                                        </button>
-                                        {!isOnlyShop && (
-                                            <>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleOpenPlan(p, `/cambusa/${p.id}/modifica`)}
-                                                    className="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                                                    aria-label={`Impostazioni guidate di ${p.titolo}`}
-                                                    title="Impostazioni guidate"
-                                                >
-                                                    <Edit3 size={15} />
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    disabled={busyId === p.id}
-                                                    onClick={() => void handleDuplicate(p)}
-                                                    className="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                                                    aria-label={`Duplica ${p.titolo}`}
-                                                    title="Duplica senza spunte né vincoli riservati"
-                                                >
-                                                    <Copy size={15} />
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    disabled={busyId === p.id}
-                                                    onClick={() => void handleDelete(p)}
-                                                    className="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-bold inline-flex items-center justify-center cursor-pointer"
-                                                    aria-label={`Elimina ${p.titolo}`}
-                                                    title="Elimina"
-                                                >
-                                                    <Trash2 size={15} />
-                                                </button>
-                                            </>
-                                        )}
-                                    </div>
-                                </article>
-                            );
-                        })}
-                    </div>
-                </section>
+                                    </article>
+                                );
+                            })}
+                        </div>
+                    </section>
+                )
             )}
 
             {/* Dal Calendario */}
-            <section className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-5 sm:p-6 space-y-4">
+            <section className="orme-3d-panel bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-3xl p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-base font-extrabold text-gray-900 dark:text-white flex items-center gap-2">
+                    <h2 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-2">
                         <CalendarDays size={18} className="text-scout-green" aria-hidden="true" />
-                        <span>Dal calendario</span>
+                        <span>Dal calendario di gruppo</span>
                     </h2>
-                    <button
-                        type="button"
+                    <Scout3DCtaButton
+                        color="emerald"
+                        variant="surface"
+                        size="sm"
                         onClick={() => navigate('/calendario')}
-                        className="text-xs font-bold text-scout-green-dark dark:text-emerald-300 hover:underline min-h-[44px] px-2 inline-flex items-center cursor-pointer"
                     >
                         Apri calendario
-                    </button>
+                    </Scout3DCtaButton>
                 </div>
 
                 {events.length === 0 ? (
-                    <p className="text-xs text-gray-500 dark:text-gray-400 py-1">
+                    <p className="text-xs font-medium text-gray-500 dark:text-gray-400 py-1">
                         {online
                             ? 'Nessun evento futuro in calendario. Puoi iniziare con «Nuova cambusa».'
                             : 'Elenco eventi calendario disponibile quando torna la connessione.'}
                     </p>
                 ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                         {events.map((ev) => {
                             const linked = plans.find((p) => p.eventoId === ev.id);
+                            const bTheme = getBrancaScoutTheme(ev.branca);
                             return (
-                                <button
+                                <Scout3DChoiceButton
                                     key={ev.id}
-                                    type="button"
+                                    active={Boolean(linked)}
+                                    color={bTheme.color}
+                                    drape={bTheme.drape}
+                                    size="lg"
+                                    title={`${ev.branca} · ${ev.titolo}`}
+                                    subtitle={`${formatDateRangeIt(ev.dataInizio, ev.dataFine || ev.dataInizio)} · ${linked ? 'Apri cambusa collegata' : 'Prepara cambusa'}`}
                                     onClick={() => {
                                         if (linked) {
                                             handleOpenPlan(linked);
@@ -433,30 +504,7 @@ export function CambusaLanding() {
                                             navigate(`/cambusa/nuova?eventoId=${encodeURIComponent(ev.id)}`);
                                         }
                                     }}
-                                    className="text-left p-4 rounded-2xl border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/40 hover:border-scout-green transition-colors flex items-center justify-between gap-3 min-h-[64px] cursor-pointer"
-                                >
-                                    <div className="min-w-0 space-y-1">
-                                        <div className="flex items-center gap-2">
-                                            <span
-                                                className="px-2 py-0.5 rounded-md text-[10px] font-black"
-                                                style={{
-                                                    backgroundColor: getColorByBranca(ev.branca),
-                                                    color: ev.branca === 'L/C' ? '#1F2937' : '#FFFFFF',
-                                                }}
-                                            >
-                                                {ev.branca}
-                                            </span>
-                                            <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">
-                                                {formatDateRangeIt(ev.dataInizio, ev.dataFine || ev.dataInizio)}
-                                            </span>
-                                        </div>
-                                        <p className="text-sm font-bold text-gray-900 dark:text-white truncate">{ev.titolo}</p>
-                                        <p className="text-[11px] font-semibold text-scout-green-dark dark:text-emerald-300">
-                                            {linked ? 'Apri cambusa collegata' : 'Prepara la cambusa'}
-                                        </p>
-                                    </div>
-                                    <ArrowRight size={16} className="text-scout-green shrink-0" aria-hidden="true" />
-                                </button>
+                                />
                             );
                         })}
                     </div>
@@ -466,7 +514,7 @@ export function CambusaLanding() {
             {/* Archiviate */}
             {archivedPlans.length > 0 && (
                 <section className="space-y-3">
-                    <h2 className="text-sm font-extrabold text-gray-700 dark:text-gray-300 px-1 flex items-center gap-1.5">
+                    <h2 className="text-sm font-black text-gray-700 dark:text-gray-300 px-1 flex items-center gap-1.5">
                         <Archive size={16} aria-hidden="true" />
                         <span>Cambuse archiviate ({archivedPlans.length})</span>
                     </h2>
@@ -474,25 +522,26 @@ export function CambusaLanding() {
                         {archivedPlans.map((p) => (
                             <div
                                 key={p.id}
-                                className="bg-white/80 dark:bg-gray-800/70 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-center justify-between gap-3"
+                                className="orme-3d-panel bg-white/90 dark:bg-gray-800/80 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-center justify-between gap-3"
                             >
                                 <div className="min-w-0">
-                                    <p className="text-sm font-bold text-gray-900 dark:text-white truncate">{p.titolo}</p>
-                                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                                    <p className="text-sm font-extrabold text-gray-900 dark:text-white truncate">{p.titolo}</p>
+                                    <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">
                                         {p.branca} · {formatDateRangeIt(p.dataInizio, p.dataFine)}
                                     </p>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
                                     {p.callerPermesso !== 'solo_spesa' && (
-                                        <button
-                                            type="button"
+                                        <Scout3DCtaButton
+                                            color="slate"
+                                            variant="surface"
+                                            size="sm"
                                             disabled={busyId === p.id}
+                                            icon={<Copy size={14} aria-hidden="true" />}
                                             onClick={() => void handleDuplicate(p)}
-                                            className="min-h-[44px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-800 dark:text-gray-200 inline-flex items-center gap-1.5 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
                                         >
-                                            <Copy size={14} aria-hidden="true" />
-                                            <span>Duplica</span>
-                                        </button>
+                                            Duplica
+                                        </Scout3DCtaButton>
                                     )}
                                 </div>
                             </div>

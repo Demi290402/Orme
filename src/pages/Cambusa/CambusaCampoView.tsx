@@ -34,6 +34,7 @@ import {
 } from '@/lib/cambusa/shopping';
 import { ShareScope } from '@/lib/cambusa/exportPrint';
 import { DishIllustration } from './components/DishIllustration';
+import { Scout3DChoiceButton, Scout3DCtaButton } from '@/components/ui/ScoutTactile';
 import { cn } from '@/lib/utils';
 
 interface CambusaCampoViewProps {
@@ -134,26 +135,27 @@ export function CambusaCampoView({
 
     return (
         <div className="space-y-6 cambusa-step-enter">
-            {/* Promemoria igiene e sicurezza campo */}
-            <div className="rounded-2xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5 text-xs text-sky-900 dark:text-sky-200">
-                    <p className="font-extrabold flex items-center gap-1.5">
+            {/* Promemoria igiene e sicurezza campo 3D */}
+            <div className="orme-3d-panel rounded-2xl bg-sky-50 dark:bg-sky-950/40 border-2 border-sky-300 dark:border-sky-800 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 text-xs text-sky-950 dark:text-sky-200">
+                    <p className="font-black flex items-center gap-1.5">
                         <ShieldAlert size={16} aria-hidden="true" />
                         <span>Regole di sicurezza al campo</span>
                     </p>
-                    <p>
+                    <p className="font-medium">
                         Lava mani e superfici prima di ogni lotto senza allergeni; conserva i freschi sotto i 5 °C o consuma entro 2 ore in assenza di frigo.
                     </p>
                 </div>
-                <button
-                    type="button"
+                <Scout3DChoiceButton
+                    active={largeText}
+                    color="sky"
+                    drape="rope"
+                    size="sm"
+                    icon={largeText ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                    title={largeText ? 'Testo normale' : 'Testo grande ai fornelli'}
                     onClick={() => setLargeText((v) => !v)}
-                    aria-pressed={largeText}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-gray-800 border border-sky-300 dark:border-sky-700 text-xs font-bold text-sky-900 dark:text-sky-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                    {largeText ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-                    <span>{largeText ? 'Testo normale' : 'Testo grande ai fornelli'}</span>
-                </button>
+                    className="shrink-0"
+                />
             </div>
 
             {/* SEZIONE R/S ROUTE: CARICO ZAINI PER TAPPA */}
@@ -164,13 +166,15 @@ export function CambusaCampoView({
                             <Compass size={18} className="text-scout-green" aria-hidden="true" />
                             <span>Tappe e peso negli zaini</span>
                         </h2>
-                        <button
-                            type="button"
+                        <Scout3DCtaButton
+                            color="slate"
+                            variant="surface"
+                            size="sm"
+                            icon={<Share2 size={14} />}
                             onClick={() => onOpenPrintModal('distinta_rs')}
-                            className="min-h-[40px] px-3 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                            <Share2 size={14} /> Stampa distinta pesi
-                        </button>
+                            Stampa distinta pesi
+                        </Scout3DCtaButton>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -299,13 +303,15 @@ export function CambusaCampoView({
                                 </button>
                             ))}
                             {selectedSquadrigliaId !== 'tutte' && (
-                                <button
-                                    type="button"
+                                <Scout3DCtaButton
+                                    color="sky"
+                                    size="sm"
+                                    drape="rope"
+                                    icon={<Share2 size={14} />}
                                     onClick={() => onOpenPrintModal('squadriglia_eg', selectedSquadrigliaId)}
-                                    className="min-h-[40px] px-3 rounded-xl bg-sky-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                                 >
-                                    <Share2 size={14} /> Condividi distinta squadriglia
-                                </button>
+                                    Condividi distinta squadriglia
+                                </Scout3DCtaButton>
                             )}
                         </div>
                     </div>
@@ -371,21 +377,18 @@ export function CambusaCampoView({
                         <Flame size={18} className="text-scout-green" aria-hidden="true" />
                         <span>Oggi in cucina · Dosi e passaggi</span>
                     </h2>
-                    <div className="flex gap-1.5 overflow-x-auto pb-1">
+                    <div className="flex gap-2 overflow-x-auto pb-1.5">
                         {dates.map((d, idx) => (
-                            <button
+                            <Scout3DChoiceButton
                                 key={d}
-                                type="button"
+                                active={selectedDay === d}
+                                color="amber"
+                                size="sm"
+                                align="center"
+                                title={`G${idx + 1} · ${formatCompactDateIt(d)}`}
                                 onClick={() => setSelectedDay(d)}
-                                className={cn(
-                                    'min-h-[40px] px-3 rounded-xl text-xs font-bold border cursor-pointer shrink-0',
-                                    selectedDay === d
-                                        ? 'bg-scout-green text-white border-scout-green'
-                                        : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'
-                                )}
-                            >
-                                G{idx + 1} · {formatCompactDateIt(d)}
-                            </button>
+                                className="shrink-0"
+                            />
                         ))}
                     </div>
                 </div>
@@ -421,7 +424,7 @@ export function CambusaCampoView({
                                 return (
                                     <article
                                         key={`${slot.id}_${assign.unitId}`}
-                                        className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-5 space-y-4 shadow-xs"
+                                        className="orme-3d-panel bg-white dark:bg-gray-800 border-2 border-amber-200/90 dark:border-gray-700 rounded-3xl p-5 space-y-4"
                                     >
                                         {assign.courses.map((course, cIdx) => {
                                             const recipe = course.recipeSnapshot || customMap.get(course.recipeId) || getRecipeById(course.recipeId);

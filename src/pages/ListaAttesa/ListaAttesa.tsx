@@ -35,6 +35,7 @@ import {
     Loader2,
     RotateCw
 } from 'lucide-react';
+import { Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 import { cn } from '@/lib/utils';
 
 function calculateDaysInList(registrationDateStr: string): number {
@@ -487,82 +488,95 @@ export default function ListaAttesa() {
                 </div>
             )}
 
-            {/* Header section */}
-            <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 border border-gray-150 dark:border-gray-750 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-scout-green font-bold text-sm">
-                        <Clock className="w-4 h-4" />
-                        Sezione Capi
+            {/* Header section 3D Illustrata Scout */}
+            <ScoutPageHero
+                badge="Accoglienza Famiglie"
+                title="Lista d'Attesa Scout"
+                subtitle="Gestisci le nuove iscrizioni del gruppo, condividi il modulo pubblico o importa anagrafiche"
+                color="amber"
+                crest="wolf_ears"
+                drape="footprints"
+                actions={
+                    <div className="flex flex-wrap gap-2 w-full md:w-auto">
+                        <Scout3DCtaButton
+                            color="slate"
+                            variant="surface"
+                            size="sm"
+                            onClick={() => fetchLista(true)}
+                            disabled={loading}
+                            title="Ricarica elenco (forza aggiornamento)"
+                            className="px-3"
+                        >
+                            <RotateCw className={cn('w-4 h-4', loading && 'animate-spin text-scout-green')} />
+                        </Scout3DCtaButton>
+                        <Scout3DCtaButton
+                            color="purple"
+                            variant="surface"
+                            size="sm"
+                            drape="stars"
+                            icon={<Sparkles className="w-4 h-4" />}
+                            onClick={() => navigate('/lista-attesa/personalizza')}
+                        >
+                            Personalizza Form
+                        </Scout3DCtaButton>
+                        <Scout3DCtaButton
+                            color="sky"
+                            variant="surface"
+                            size="sm"
+                            drape="rope"
+                            icon={<Share2 className="w-4 h-4" />}
+                            onClick={() => setShowAutoModal(true)}
+                        >
+                            Condividi
+                        </Scout3DCtaButton>
+                        <Scout3DCtaButton
+                            color="amber"
+                            variant="surface"
+                            size="sm"
+                            drape="checkered"
+                            icon={<Upload className="w-4 h-4" />}
+                            onClick={() => setShowImportModal(true)}
+                        >
+                            Importa File
+                        </Scout3DCtaButton>
+                        <Scout3DCtaButton
+                            color="emerald"
+                            size="sm"
+                            drape="pine"
+                            chevronFlow={true}
+                            icon={<Plus className="w-4 h-4" />}
+                            onClick={() => setShowAddModal(true)}
+                        >
+                            Aggiungi Ragazzo
+                        </Scout3DCtaButton>
                     </div>
-                    <h1 className="text-2xl font-black tracking-tight">Lista d'Attesa Scout</h1>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                        Gestisci le nuove iscrizioni del gruppo ed esporta o importa anagrafiche.
-                    </p>
-                </div>
-                <div className="flex flex-wrap gap-2 w-full md:w-auto">
-                    <button
-                        onClick={() => fetchLista(true)}
-                        disabled={loading}
-                        className="px-3 py-2.5 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border border-gray-200 dark:border-gray-700 shadow-xs transition-all cursor-pointer"
-                        title="Ricarica elenco (forza aggiornamento)"
-                    >
-                        <RotateCw className={cn("w-4 h-4", loading && "animate-spin text-scout-green")} />
-                    </button>
-                    <button
-                        onClick={() => navigate('/lista-attesa/personalizza')}
-                        className="flex-1 md:flex-initial px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/30 dark:hover:bg-indigo-950/50 dark:text-indigo-300 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border border-indigo-100 dark:border-indigo-900/30 transition-all cursor-pointer"
-                    >
-                        <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                        Personalizza Form
-                    </button>
-                    <button
-                        onClick={() => setShowAutoModal(true)}
-                        className="flex-1 md:flex-initial px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 dark:text-emerald-300 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border border-emerald-100 dark:border-emerald-900/30 transition-all cursor-pointer"
-                    >
-                        <Share2 className="w-4 h-4" />
-                        Condividi / Automazioni
-                    </button>
-                    <button
-                        onClick={() => setShowImportModal(true)}
-                        className="flex-1 md:flex-initial px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/30 dark:hover:bg-amber-950/50 dark:text-amber-300 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border border-amber-100 dark:border-amber-900/30 transition-all cursor-pointer"
-                    >
-                        <Upload className="w-4 h-4" />
-                        Importa File
-                    </button>
-                    <button
-                        onClick={() => setShowAddModal(true)}
-                        className="flex-1 md:flex-initial px-4 py-2.5 bg-scout-green hover:bg-scout-green-dark text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer"
-                    >
-                        <Plus className="w-4 h-4" />
-                        Aggiungi Ragazzo
-                    </button>
-                </div>
-            </div>
+                }
+            />
 
-            {/* Quick stats banner */}
+            {/* Quick stats banner 3D */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="bg-white dark:bg-gray-800 rounded-3xl p-5 border border-gray-150 dark:border-gray-750 text-center space-y-1.5">
-                    <span className="text-[10px] uppercase font-black tracking-wider text-gray-400 dark:text-gray-500">Iscritti Totali</span>
+                <div className="orme-3d-panel bg-white dark:bg-gray-800 rounded-3xl p-5 border-2 border-gray-200 dark:border-gray-700 text-center space-y-1.5">
+                    <span className="text-[10px] uppercase font-black tracking-wider text-gray-500 dark:text-gray-400">Iscritti Totali</span>
                     <h2 className="text-3xl font-black text-gray-900 dark:text-white">{lista.length}</h2>
                 </div>
-                <div className="bg-white dark:bg-gray-800 rounded-3xl p-5 border border-gray-150 dark:border-gray-750 text-center space-y-1.5">
-                    <span className="text-[10px] uppercase font-black tracking-wider text-emerald-500">Asilo / Elementari</span>
-                    <h2 className="text-3xl font-black text-emerald-500">
+                <div className="orme-3d-panel bg-white dark:bg-gray-800 rounded-3xl p-5 border-2 border-amber-200 dark:border-gray-700 text-center space-y-1.5">
+                    <span className="text-[10px] uppercase font-black tracking-wider text-amber-600 dark:text-amber-400">Asilo / Elementari</span>
+                    <h2 className="text-3xl font-black text-amber-600 dark:text-amber-400">
                         {lista.filter(i => {
                             const c = getClasseAttuale(i);
                             return c.includes('Asilo') || c.includes('Elementare');
                         }).length}
                     </h2>
                 </div>
-                <div className="bg-white dark:bg-gray-800 rounded-3xl p-5 border border-gray-150 dark:border-gray-750 text-center space-y-1.5">
-                    <span className="text-[10px] uppercase font-black tracking-wider text-amber-500">Medie</span>
-                    <h2 className="text-3xl font-black text-amber-500">
+                <div className="orme-3d-panel bg-white dark:bg-gray-800 rounded-3xl p-5 border-2 border-emerald-200 dark:border-gray-700 text-center space-y-1.5">
+                    <span className="text-[10px] uppercase font-black tracking-wider text-emerald-600 dark:text-emerald-400">Medie</span>
+                    <h2 className="text-3xl font-black text-emerald-600 dark:text-emerald-400">
                         {lista.filter(i => getClasseAttuale(i).includes('Media')).length}
                     </h2>
                 </div>
-                <div className="bg-white dark:bg-gray-800 rounded-3xl p-5 border border-gray-150 dark:border-gray-750 text-center space-y-1.5">
-                    <span className="text-[10px] uppercase font-black tracking-wider text-indigo-500">Superiori</span>
-                    <h2 className="text-3xl font-black text-indigo-500">
+                <div className="orme-3d-panel bg-white dark:bg-gray-800 rounded-3xl p-5 border-2 border-sky-200 dark:border-gray-700 text-center space-y-1.5">
+                    <span className="text-[10px] uppercase font-black tracking-wider text-sky-600 dark:text-sky-400">Superiori</span>
+                    <h2 className="text-3xl font-black text-sky-600 dark:text-sky-400">
                         {lista.filter(i => getClasseAttuale(i).includes('Superiore')).length}
                     </h2>
                 </div>

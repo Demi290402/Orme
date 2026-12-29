@@ -7,6 +7,7 @@ import { extractCoordsFromMapsUrl, resolveLocationCoordinates, isShortMapsUrl } 
 import { findDuplicateLocation, DuplicateMatch, LocationCandidate } from '@/lib/duplicateDetection';
 import LocationMapPicker from '@/components/LocationMapPicker';
 import RichTextEditor from '@/components/RichTextEditor';
+import { Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 // import { addPoints } from '@/lib/gamification'; // Handled in addLocation now
 
 import { ITALIAN_PROVINCIAL_DATA, ITALIAN_REGIONS } from '@/lib/constants';
@@ -679,12 +680,25 @@ export default function AddLocation() {
 
     return (
         <div className="space-y-6 pb-10">
-            <div className="flex items-center gap-2">
-                <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-full">
-                    <ChevronLeft size={24} />
-                </button>
-                <h1 className="text-2xl font-bold text-scout-green">{isEditMode ? 'Modifica Luogo' : 'Aggiungi Luogo'}</h1>
-            </div>
+            <ScoutPageHero
+                badge="Catalogo Collaborativo"
+                title={isEditMode ? 'Modifica Luogo' : 'Proponi un nuovo luogo'}
+                subtitle="Condividi una base scout, casa di caccia o terreno di reparto con le Comunità Capi di tutta Italia."
+                color="emerald"
+                crest="footprints"
+                drape="pine"
+                actions={
+                    <Scout3DCtaButton
+                        color="slate"
+                        variant="surface"
+                        size="sm"
+                        icon={<ChevronLeft size={16} />}
+                        onClick={() => navigate(-1)}
+                    >
+                        Indietro
+                    </Scout3DCtaButton>
+                }
+            />
 
             <form onSubmit={handleSubmit} className="space-y-6">
                 {/* Section 0: Disponibilità */}
@@ -1711,20 +1725,19 @@ export default function AddLocation() {
                     </div>
                 </div>
 
-                <button
+                <Scout3DCtaButton
                     type="submit"
+                    color="emerald"
+                    size="lg"
+                    crest="footprints"
+                    drape="pine"
+                    chevronFlow={true}
                     disabled={isSubmitting}
-                    className={`w-full bg-scout-green text-white font-bold text-lg py-4 rounded-xl shadow-lg hover:bg-scout-green-dark transition-colors flex items-center justify-center gap-2 ${isSubmitting ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    icon={<Save size={20} />}
+                    className="w-full py-4"
                 >
-                    {isSubmitting ? (
-                        <>Salvataggio in corso...</>
-                    ) : (
-                        <>
-                            <Save size={24} />
-                            {isEditMode ? 'Conferma Modifica' : 'Salva Luogo'}
-                        </>
-                    )}
-                </button>
+                    {isSubmitting ? 'Salvataggio in corso...' : isEditMode ? 'Conferma Modifica' : 'Salva Luogo'}
+                </Scout3DCtaButton>
 
                 {/* Floating Points Counter */}
                 <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 md:right-6 z-40 animate-bounce-subtle">

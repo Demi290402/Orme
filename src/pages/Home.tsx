@@ -39,6 +39,7 @@ import {
 import { Location, User as UserType } from '@/types';
 import LocationCard from '@/components/LocationCard';
 import InteractiveMap from '@/components/InteractiveMap';
+import { Scout3DChoiceButton, Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { addPointsWithStats } from '@/lib/gamification';
@@ -608,24 +609,24 @@ export default function Home({ defaultView }: HomeProps) {
                 </Link>
             )}
 
-            {/* Intestazione Chiara e Semplice: "Trova un luogo" */}
-            <div className="space-y-1 pt-1">
-                <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
-                    Trova un luogo
-                </h1>
-                <p className="text-xs sm:text-sm text-gray-700 dark:text-gray-300 font-medium">
-                    Catalogo scout per tutte le associazioni: cerca per zona, partecipanti e sistemazione. I recapiti personali restano protetti.
-                </p>
-            </div>
+            {/* Intestazione 3D Illustrata Scout: "Trova un luogo" */}
+            <ScoutPageHero
+                badge="Catalogo Nazionale Aperto"
+                title="Trova un luogo"
+                subtitle="Basi scout, case per vacanze di branco, terreni per campi di reparto e tappe di route. Cerca per zona, partecipanti e sistemazione."
+                color="emerald"
+                crest="compass"
+                drape="contours"
+            />
 
             {/* ========================================================================= */}
-            {/* BLOCCO RICERCA PRINCIPALE (Zona + Persone + Pernottamento + CTA + Altri)  */}
+            {/* BLOCCO RICERCA PRINCIPALE 3D (Zona + Persone + Pernottamento + CTA)       */}
             {/* ========================================================================= */}
             <form
                 onSubmit={handleSearchSubmit}
                 role="search"
                 aria-label="Cerca luoghi nel catalogo scout"
-                className="bg-white dark:bg-gray-800 rounded-3xl p-4 sm:p-5 border border-gray-250 dark:border-gray-700 shadow-xs space-y-3.5"
+                className="orme-3d-panel bg-white dark:bg-gray-800 rounded-3xl p-4 sm:p-5 border-2 border-emerald-200/90 dark:border-gray-700 space-y-3.5"
             >
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
                     {/* 1. Ricerca Testuale (nome, comune, provincia, sigla) */}
@@ -736,38 +737,39 @@ export default function Home({ defaultView }: HomeProps) {
                     </div>
                 </div>
 
-                {/* Riga Azioni Principali: CTA Primaria + Altri filtri + Opzione Candidati */}
+                {/* Riga Azioni Principali 3D: CTA Primaria + Altri filtri + Opzione Candidati */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                     <div className="flex flex-wrap items-center gap-2.5">
-                        <button
+                        <Scout3DCtaButton
                             type="submit"
-                            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-scout-green hover:bg-scout-green-dark text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                            color="emerald"
+                            size="md"
+                            drape="pine"
+                            chevronFlow={true}
+                            icon={<Search size={17} aria-hidden="true" />}
                         >
-                            <Search size={17} aria-hidden="true" />
-                            <span>Cerca luoghi</span>
-                        </button>
+                            Cerca luoghi
+                        </Scout3DCtaButton>
 
-                        <button
-                            ref={filtersTriggerRef}
+                        <Scout3DCtaButton
+                            buttonRef={filtersTriggerRef}
                             type="button"
+                            color={advancedFiltersCount > 0 ? 'sky' : 'slate'}
+                            variant="surface"
+                            size="md"
+                            drape="rope"
                             onClick={() => openFiltersModalWithTab('services')}
-                            aria-haspopup="dialog"
-                            aria-expanded={showFiltersModal}
-                            className={cn(
-                                'min-h-[44px] px-4 py-2.5 rounded-xl border text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer',
-                                advancedFiltersCount > 0
-                                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-scout-green text-scout-green-dark dark:text-emerald-200'
-                                    : 'bg-white dark:bg-gray-750 border-gray-300 dark:border-gray-600 text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-700'
-                            )}
+                            ariaHaspopup="dialog"
+                            ariaExpanded={showFiltersModal}
+                            icon={<SlidersHorizontal size={16} aria-hidden="true" />}
                         >
-                            <SlidersHorizontal size={16} aria-hidden="true" />
                             <span>Altri filtri</span>
                             {advancedFiltersCount > 0 && (
-                                <span className="bg-scout-green text-white text-xs font-black px-2 py-0.5 rounded-full">
+                                <span className="ml-1 bg-sky-600 text-white text-xs font-black px-2 py-0.5 rounded-full">
                                     {advancedFiltersCount}
                                 </span>
                             )}
-                        </button>
+                        </Scout3DCtaButton>
                     </div>
 
                     {/* Opzione esplicita per includere candidati con dati da confermare */}
@@ -1189,41 +1191,31 @@ export default function Home({ defaultView }: HomeProps) {
                     )}
                 </div>
 
-                {/* Switch Elenco / Mappa condividendo gli stessi filtri */}
+                {/* Switch 3D Elenco / Mappa condividendo gli stessi filtri */}
                 <div
                     role="group"
                     aria-label="Modalità visualizzazione risultati"
-                    className="inline-flex bg-gray-200/80 dark:bg-gray-750 p-1 rounded-xl shrink-0 border border-gray-300 dark:border-gray-600"
+                    className="inline-flex items-center gap-2 shrink-0"
                 >
-                    <button
-                        type="button"
+                    <Scout3DChoiceButton
+                        active={applied.viewMode === 'list'}
+                        color="emerald"
+                        drape="footprints"
+                        size="sm"
+                        icon={<List size={15} aria-hidden="true" />}
+                        title="Elenco"
                         onClick={() => setApplied((p) => ({ ...p, viewMode: 'list' }))}
-                        className={cn(
-                            'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[40px]',
-                            applied.viewMode === 'list'
-                                ? 'bg-white dark:bg-gray-850 text-scout-green-dark dark:text-emerald-300 shadow-xs font-black'
-                                : 'text-gray-700 dark:text-gray-200 hover:text-gray-950'
-                        )}
-                        aria-pressed={applied.viewMode === 'list'}
-                    >
-                        <List size={15} aria-hidden="true" />
-                        <span>Elenco</span>
-                    </button>
+                    />
 
-                    <button
-                        type="button"
+                    <Scout3DChoiceButton
+                        active={applied.viewMode === 'map'}
+                        color="sky"
+                        drape="contours"
+                        size="sm"
+                        icon={<MapIcon size={15} aria-hidden="true" />}
+                        title="Mappa"
                         onClick={() => setApplied((p) => ({ ...p, viewMode: 'map' }))}
-                        className={cn(
-                            'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer min-h-[40px]',
-                            applied.viewMode === 'map'
-                                ? 'bg-white dark:bg-gray-850 text-scout-green-dark dark:text-emerald-300 shadow-xs font-black'
-                                : 'text-gray-700 dark:text-gray-200 hover:text-gray-950'
-                        )}
-                        aria-pressed={applied.viewMode === 'map'}
-                    >
-                        <MapIcon size={15} aria-hidden="true" />
-                        <span>Mappa</span>
-                    </button>
+                    />
                 </div>
             </div>
 

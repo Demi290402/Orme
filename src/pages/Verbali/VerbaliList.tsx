@@ -4,6 +4,7 @@ import { Plus, FileText, Search, Calendar, MapPin, User as UserIcon, Filter, X, 
 import { getVerbali, calculateScoutYear, formatScoutYear } from '@/lib/verbali';
 import { getUser, getCachedCurrentUser, checkAuthSession, refreshSessionAndUser, logoutUser } from '@/lib/data';
 import { Verbale, User } from '@/types';
+import { Scout3DChoiceButton, Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 import { cn } from '@/lib/utils';
 
 export default function VerbaliList() {
@@ -161,14 +162,27 @@ export default function VerbaliList() {
 
     return (
         <div className="space-y-6 pb-20">
-            {/* Header */}
-            <div className="bg-scout-brown dark:bg-amber-950/60 text-white p-6 rounded-2xl shadow-lg -mx-4 md:mx-0 rounded-t-none md:rounded-2xl flex items-center justify-between dark:border dark:border-amber-900/50">
-                <div>
-                    <h1 className="text-3xl font-bold mb-1 drop-shadow-sm">Archivio Verbali</h1>
-                    <p className="opacity-90 text-sm drop-shadow-sm">Diario di Bordo della Comunità Capi</p>
-                </div>
-                <FileText size={48} className="opacity-20 hidden md:block" />
-            </div>
+            {/* Header 3D Illustrato Scout */}
+            <ScoutPageHero
+                badge="Diario di Bordo"
+                title="Archivio Verbali"
+                subtitle="Riunioni, ordine del giorno, cassa e decisioni della Comunità Capi"
+                color="wood"
+                crest="notebook_lily"
+                drape="stars"
+                actions={
+                    <Scout3DCtaButton
+                        to="/verbali/nuovo"
+                        color="emerald"
+                        size="md"
+                        drape="pine"
+                        chevronFlow={true}
+                        icon={<Plus size={18} />}
+                    >
+                        Nuovo Verbale
+                    </Scout3DCtaButton>
+                }
+            />
 
             {/* Group Missing Warning */}
             {currentUser && !currentUser.groupId && !currentUser.groupName && (
@@ -200,62 +214,60 @@ export default function VerbaliList() {
                         />
                     </div>
                     <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                        <Link
-                            to="/verbali/nuovo"
-                            className="order-first sm:order-last flex-1 sm:flex-initial min-h-[46px] bg-scout-green dark:bg-emerald-600 text-white px-5 py-2.5 rounded-xl font-bold shadow-md hover:bg-scout-green-dark dark:hover:bg-emerald-700 transition-all active:scale-95 flex items-center justify-center gap-2"
-                        >
-                            <Plus size={20} />
-                            <span>Nuovo Verbale</span>
-                        </Link>
-
-                        <div className="flex items-center gap-1.5 shrink-0 flex-wrap sm:flex-nowrap">
-                            <button
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap">
+                            <Scout3DCtaButton
+                                color="slate"
+                                variant="surface"
+                                size="sm"
                                 onClick={() => loadData(true)}
                                 disabled={refreshing || loading}
-                                className="min-w-[44px] min-h-[44px] bg-white dark:bg-gray-800 p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-all flex items-center justify-center outline-none"
                                 title="Ricarica elenco verbali (forza aggiornamento)"
+                                className="px-3"
                             >
-                                <RotateCw size={18} className={cn(refreshing ? "animate-spin text-scout-green" : "")} />
-                            </button>
-                            <button
-                                onClick={() => setShowFilters(!showFilters)}
-                                className={cn(
-                                    "min-h-[44px] px-3.5 py-2 rounded-xl font-bold border-2 transition-all flex items-center justify-center gap-1.5 relative",
-                                    showFilters || selectedYear !== 'all' || selectedMonth !== 'all' || hasOspite !== 'all'
-                                        ? "bg-scout-green/10 dark:bg-emerald-900/30 border-scout-green dark:border-emerald-500 text-scout-green dark:text-emerald-500"
-                                        : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300"
-                                )}
+                                <RotateCw size={17} className={cn(refreshing ? 'animate-spin text-scout-green' : '')} />
+                            </Scout3DCtaButton>
+                            <Scout3DChoiceButton
+                                active={showFilters || selectedYear !== 'all' || selectedMonth !== 'all' || hasOspite !== 'all'}
+                                color="emerald"
+                                size="sm"
+                                badgeCount={[selectedYear, selectedMonth, hasOspite].filter((f) => f !== 'all').length}
+                                icon={<Filter size={16} />}
                                 title="Filtri"
-                            >
-                                <Filter size={18} />
-                                {(selectedYear !== 'all' || selectedMonth !== 'all' || hasOspite !== 'all') && (
-                                    <span className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-scout-green dark:bg-emerald-600 text-white text-[10px] rounded-full flex items-center justify-center border-2 border-white dark:border-gray-800 shadow-sm">
-                                        { [selectedYear, selectedMonth, hasOspite].filter(f => f !== 'all').length }
-                                    </span>
-                                )}
-                            </button>
-                            <Link
+                                onClick={() => setShowFilters(!showFilters)}
+                            />
+                            <Scout3DCtaButton
                                 to="/verbali/membri"
-                                className="min-h-[44px] bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 px-3 py-2 rounded-xl font-bold border border-gray-200 dark:border-gray-700 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-all flex items-center justify-center gap-1.5"
+                                color="purple"
+                                variant="surface"
+                                size="sm"
+                                drape="stars"
+                                icon={<UserIcon size={16} />}
                                 title="Membri CoCa"
                             >
-                                <UserIcon size={18} />
-                                <span className="text-xs">Membri</span>
-                            </Link>
-                            <Link
+                                Membri
+                            </Scout3DCtaButton>
+                            <Scout3DCtaButton
                                 to="/verbali/statistiche"
-                                className="min-w-[44px] min-h-[44px] bg-white dark:bg-gray-800 p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm text-amber-600 dark:text-amber-500 hover:bg-amber-50 dark:hover:bg-gray-700 transition-all flex items-center justify-center outline-none"
+                                color="amber"
+                                variant="surface"
+                                size="sm"
+                                drape="stars"
+                                icon={<FileText size={16} />}
                                 title="Reportistica Presenze"
                             >
-                                <FileText size={18} />
-                            </Link>
-                            <Link
+                                Presenze
+                            </Scout3DCtaButton>
+                            <Scout3DCtaButton
                                 to="/verbali/impostazioni"
-                                className="min-w-[44px] min-h-[44px] bg-white dark:bg-gray-800 p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-all flex items-center justify-center outline-none"
+                                color="wood"
+                                variant="surface"
+                                size="sm"
+                                onClick={undefined}
                                 title="Personalizza Intestazione"
+                                className="px-3"
                             >
-                                <Settings size={18} />
-                            </Link>
+                                <Settings size={17} />
+                            </Scout3DCtaButton>
                         </div>
                     </div>
                 </div>

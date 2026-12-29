@@ -28,7 +28,7 @@ import { CambusaSpesaView } from './CambusaSpesaView';
 import { CambusaCampoView } from './CambusaCampoView';
 import { CambusaPrintModal } from './CambusaPrintModal';
 import { GavettaScene } from './components/GavettaScene';
-import { cn } from '@/lib/utils';
+import { Scout3DChoiceButton, Scout3DCtaButton } from '@/components/ui/ScoutTactile';
 
 type GuestTab = 'menu' | 'spesa' | 'campo';
 
@@ -209,8 +209,8 @@ export default function CambusaGuestPage() {
                     </span>
                 </div>
 
-                {/* Header evento condiviso */}
-                <header className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xs">
+                {/* Header evento condiviso 3D */}
+                <header className="orme-3d-panel bg-white dark:bg-gray-800 border-2 border-emerald-200/90 dark:border-gray-700 rounded-3xl p-4 sm:p-5 space-y-4">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="flex items-center gap-3.5 min-w-0">
                             <GavettaScene
@@ -235,20 +235,25 @@ export default function CambusaGuestPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                            <button
-                                type="button"
+                            <Scout3DCtaButton
+                                color="slate"
+                                variant="surface"
+                                size="sm"
+                                icon={<RefreshCw size={14} />}
                                 onClick={() => void loadGuestPlan()}
-                                className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                             >
-                                <RefreshCw size={14} /> Aggiorna
-                            </button>
-                            <button
-                                type="button"
+                                Aggiorna
+                            </Scout3DCtaButton>
+                            <Scout3DCtaButton
+                                color="sky"
+                                variant="surface"
+                                size="sm"
+                                drape="rope"
+                                icon={<Printer size={15} />}
                                 onClick={() => setPrintModalConfig({ open: true })}
-                                className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                             >
-                                <Printer size={15} /> Stampa / WhatsApp
-                            </button>
+                                Stampa / WhatsApp
+                            </Scout3DCtaButton>
                         </div>
                     </div>
 
@@ -264,48 +269,46 @@ export default function CambusaGuestPage() {
                         </div>
                     )}
 
-                    {/* Navigazione interna all'evento (solo se scope === 'menu_e_spesa') */}
+                    {/* Navigazione 3D interna all'evento (solo se scope === 'menu_e_spesa') */}
                     {!isOnlyShop && (
-                        <nav aria-label="Sezioni cambusa condivisa" className="grid grid-cols-3 gap-2 pt-1">
-                            <button
-                                type="button"
+                        <nav aria-label="Sezioni cambusa condivisa" className="grid grid-cols-3 gap-2 sm:gap-2.5 pt-3">
+                            <Scout3DChoiceButton
+                                active={activeTab === 'menu'}
+                                color="emerald"
+                                crest="campfire"
+                                drape="pine"
+                                size="lg"
+                                icon={<Utensils size={16} className="hidden sm:block" aria-hidden="true" />}
+                                title="Menu"
+                                subtitle="Piatti & portate"
                                 onClick={() => setActiveTab('menu')}
-                                className={cn(
-                                    'min-h-[44px] px-3 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 border transition-colors cursor-pointer',
-                                    activeTab === 'menu'
-                                        ? 'bg-scout-green text-white border-scout-green shadow-xs'
-                                        : 'bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600'
-                                )}
-                            >
-                                <Utensils size={16} aria-hidden="true" />
-                                <span>Menu</span>
-                            </button>
-                            <button
-                                type="button"
+                                className="px-2.5 sm:px-3.5"
+                            />
+                            <Scout3DChoiceButton
+                                active={activeTab === 'spesa'}
+                                color="sky"
+                                crest="backpack_rope"
+                                drape="rope"
+                                chevronFlow={activeTab === 'spesa'}
+                                size="lg"
+                                icon={<ShoppingBasket size={16} className="hidden sm:block" aria-hidden="true" />}
+                                title="Spesa"
+                                subtitle={`${summary.items.length} articoli`}
                                 onClick={() => setActiveTab('spesa')}
-                                className={cn(
-                                    'min-h-[44px] px-3 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 border transition-colors cursor-pointer',
-                                    activeTab === 'spesa'
-                                        ? 'bg-scout-green text-white border-scout-green shadow-xs'
-                                        : 'bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600'
-                                )}
-                            >
-                                <ShoppingBasket size={16} aria-hidden="true" />
-                                <span>Spesa</span>
-                            </button>
-                            <button
-                                type="button"
+                                className="px-2.5 sm:px-3.5"
+                            />
+                            <Scout3DChoiceButton
+                                active={activeTab === 'campo'}
+                                color="amber"
+                                crest="tent"
+                                drape="footprints"
+                                size="lg"
+                                icon={<Flame size={16} className="hidden sm:block" aria-hidden="true" />}
+                                title="Al campo"
+                                subtitle="Dosi & cucina"
                                 onClick={() => setActiveTab('campo')}
-                                className={cn(
-                                    'min-h-[44px] px-3 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 border transition-colors cursor-pointer',
-                                    activeTab === 'campo'
-                                        ? 'bg-scout-green text-white border-scout-green shadow-xs'
-                                        : 'bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600'
-                                )}
-                            >
-                                <Flame size={16} aria-hidden="true" />
-                                <span>Al campo</span>
-                            </button>
+                                className="px-2.5 sm:px-3.5"
+                            />
                         </nav>
                     )}
                 </header>

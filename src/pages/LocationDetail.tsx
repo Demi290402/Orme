@@ -16,6 +16,7 @@ import { Location, LocationReview, LocationContact, LocationPrivateContacts, Use
 import { getStalenessInfo, cn } from '@/lib/utils';
 import { sanitizeHtml, sanitizeUrl } from '@/lib/sanitize';
 import ReportProblemModal from '@/components/ReportProblemModal';
+import { Scout3DCtaButton } from '@/components/ui/ScoutTactile';
 
 // ─── HELPER FUNCTIONS ────────────────────────────────────────────────────────
 
@@ -567,24 +568,26 @@ export default function LocationDetail() {
     return (
         <div className="space-y-6 pb-36 lg:pb-12 w-full mx-auto">
             {/* ================================================================= */}
-            {/* 1. INTESTAZIONE LOCALE (HEADER)                                   */}
+            {/* 1. INTESTAZIONE LOCALE 3D TATTILE (HEADER)                        */}
             {/* ================================================================= */}
-            <div className="space-y-3">
+            <div className="orme-3d-panel bg-gradient-to-br from-[#F4FBF6] via-[#FAF8F4] to-white dark:from-emerald-950/35 dark:via-gray-850 dark:to-gray-800 border-2 border-emerald-200/90 dark:border-gray-700 rounded-3xl p-4 sm:p-5 space-y-3">
                 <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                        <button
-                            type="button"
+                    <div className="flex items-start gap-3 min-w-0">
+                        <Scout3DCtaButton
+                            color="slate"
+                            variant="surface"
+                            size="sm"
                             onClick={() => {
                                 const histIdx = (window.history.state as { idx?: number } | null)?.idx;
                                 if (typeof histIdx === 'number' && histIdx > 0) navigate(-1);
                                 else navigate('/');
                             }}
-                            className="min-w-[44px] min-h-[44px] p-2 -ml-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-700 dark:text-gray-200 cursor-pointer shrink-0 flex items-center justify-center"
-                            aria-label="Torna indietro ai risultati"
+                            ariaLabel="Torna indietro ai risultati"
                             title="Torna indietro"
+                            className="px-3 shrink-0"
                         >
-                            <ArrowLeft size={22} aria-hidden="true" />
-                        </button>
+                            <ArrowLeft size={19} aria-hidden="true" />
+                        </Scout3DCtaButton>
                         <div className="min-w-0 space-y-1">
                             {/* Titolo su più righe, senza troncamento */}
                             <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white leading-tight break-words">
@@ -755,9 +758,9 @@ export default function LocationDetail() {
                 <div className="col-span-12 lg:col-span-8 space-y-6">
 
                     {/* ========================================================= */}
-                    {/* 2. INFORMAZIONI ESSENZIALI (6 Tessere Stabili)            */}
+                    {/* 2. INFORMAZIONI ESSENZIALI 3D (6 Tessere Stabili)         */}
                     {/* ========================================================= */}
-                    <div className="bg-white dark:bg-gray-800 rounded-3xl p-5 sm:p-6 border border-gray-150 dark:border-gray-700/80 shadow-xs space-y-4">
+                    <div className="orme-3d-panel bg-white dark:bg-gray-800 rounded-3xl p-5 sm:p-6 border-2 border-emerald-200/80 dark:border-gray-700 space-y-4">
                         <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-gray-700/60">
                             <div>
                                 <h2 className="text-base font-black text-gray-900 dark:text-white">
@@ -1221,14 +1224,16 @@ export default function LocationDetail() {
                                         Conosci questo luogo per un'uscita o un campo? Condividi la tua esperienza per aiutare altri capi scout.
                                     </p>
                                 </div>
-                                <button
-                                    type="button"
+                                <Scout3DCtaButton
+                                    color="emerald"
+                                    size="sm"
+                                    crest="footprints"
+                                    drape="footprints"
+                                    icon={<Footprints size={15} />}
                                     onClick={handleReviewAction}
-                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-scout-green text-white text-xs font-bold hover:bg-emerald-700 shadow-xs cursor-pointer"
                                 >
-                                    <Footprints size={14} />
-                                    Lascia un'orma (+10 PT)
-                                </button>
+                                    Lascia un&apos;orma (+10 PT)
+                                </Scout3DCtaButton>
                             </div>
                         )}
                     </div>
@@ -1273,35 +1278,43 @@ export default function LocationDetail() {
 
                 {/* ─── SIDEBAR DESKTOP (4 cols su desktop, sticky) ────────────── */}
                 <div className="hidden lg:block lg:col-span-4 space-y-4 sticky top-6">
-                    {/* Card Azioni Primarie Desktop */}
-                    <div className="bg-white dark:bg-gray-800 rounded-3xl p-5 border border-gray-150 dark:border-gray-700/80 shadow-md space-y-3.5">
+                    {/* Card Azioni Primarie Desktop 3D */}
+                    <div className="orme-3d-panel bg-white dark:bg-gray-800 rounded-3xl p-5 border-2 border-emerald-200/90 dark:border-gray-700 space-y-4">
                         <h3 className="font-black text-sm text-gray-900 dark:text-white uppercase tracking-wider">
                             Azioni Rapide
                         </h3>
 
                         {/* CTA 1: Contatta */}
-                        <button
-                            type="button"
+                        <Scout3DCtaButton
+                            color="emerald"
+                            size="lg"
+                            drape="pine"
+                            chevronFlow={canViewPrivateContacts}
+                            icon={canViewPrivateContacts ? <Phone size={16} /> : <Lock size={16} />}
                             onClick={handlePrimaryContactAction}
-                            className="w-full bg-scout-green hover:bg-emerald-700 active:scale-98 text-white font-black py-3 px-4 rounded-xl flex items-center justify-center gap-2 text-sm shadow-md transition-all cursor-pointer"
+                            className="w-full"
                         >
-                            {canViewPrivateContacts ? <Phone size={16} /> : <Lock size={16} />}
                             {!currentUser
                                 ? 'Accedi per contattare'
-                                : (canViewPrivateContacts ? 'Contatta Referenti' : 'Recapiti riservati CoCa attiva')}
-                        </button>
+                                : canViewPrivateContacts
+                                ? 'Contatta Referenti'
+                                : 'Recapiti riservati CoCa attiva'}
+                        </Scout3DCtaButton>
 
                         {/* CTA 2: Indicazioni */}
-                        <button
-                            type="button"
+                        <Scout3DCtaButton
+                            color="sky"
+                            variant="surface"
+                            size="md"
+                            drape="contours"
+                            icon={<Navigation size={15} />}
                             onClick={handleOpenDirections}
-                            className="w-full bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-scout-blue dark:text-blue-300 font-bold py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 text-xs border border-blue-200 dark:border-blue-800/50 transition-all cursor-pointer"
+                            className="w-full"
                         >
-                            <Navigation size={15} />
                             {positionType === 'coordinate_precise' && 'Indicazioni Stradali'}
                             {positionType === 'solo_indirizzo' && 'Cerca Indirizzo su Mappa'}
                             {positionType === 'da_richiedere' && 'Chiedi Posizione al Referente'}
-                        </button>
+                        </Scout3DCtaButton>
 
                         {/* Posizione Status note */}
                         <div className="pt-2 border-t border-gray-100 dark:border-gray-700/60 text-[11px] text-gray-400 space-y-1">

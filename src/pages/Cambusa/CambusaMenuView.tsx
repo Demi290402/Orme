@@ -48,6 +48,13 @@ import { analyzeMenuVariety } from '@/lib/cambusa/variety';
 import { DishIllustration } from './components/DishIllustration';
 import { GroupRecipeModal } from './components/GroupRecipeModal';
 import { PortataPickerModal } from './components/PortataPickerModal';
+import {
+    Scout3DChoiceButton,
+    Scout3DCtaButton,
+    ScoutCornerDrapeSvg,
+    ScoutCrestSvg,
+} from '@/components/ui/ScoutTactile';
+import { SCOUT_PALETTES } from '@/components/ui/scoutTactileTokens';
 import { cn } from '@/lib/utils';
 
 interface CambusaMenuViewProps {
@@ -243,10 +250,13 @@ export function CambusaMenuView({
 
     return (
         <div className="space-y-5 cambusa-step-enter">
-            {/* Twin top summary cards (Budget + Vai alla Spesa) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="rounded-3xl bg-[#FAF8F4] dark:bg-gray-800 border border-amber-200/80 dark:border-gray-700 p-4 flex items-center gap-3.5 shadow-xs">
-                    <div className="w-16 h-16 rounded-2xl bg-white border border-amber-200 p-1.5 shrink-0 flex items-center justify-center">
+            {/* Twin top summary cards 3D (Budget + Vai alla Spesa) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-2">
+                <div className="orme-3d-panel relative overflow-visible rounded-3xl bg-[#FAF8F4] dark:bg-gray-800 border-2 border-amber-300/90 dark:border-amber-800/80 p-4 flex items-center gap-3.5">
+                    <span className="pointer-events-none absolute -top-3.5 left-4 z-10">
+                        <ScoutCrestSvg type="wheat_gift" active={true} className="w-10 h-6" />
+                    </span>
+                    <div className="w-16 h-16 rounded-2xl bg-white dark:bg-gray-900 border-2 border-amber-200 dark:border-amber-700 p-1.5 shrink-0 flex items-center justify-center shadow-2xs">
                         <img
                             src="/images/cambusa/mascot-sacca.jpg"
                             alt=""
@@ -254,7 +264,7 @@ export function CambusaMenuView({
                         />
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
-                        <p className="text-[11px] font-extrabold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                        <p className="text-[11px] font-black uppercase tracking-wide text-amber-900/80 dark:text-amber-300">
                             Costo previsto spesa
                         </p>
                         <div className="flex flex-wrap items-baseline gap-2">
@@ -272,7 +282,7 @@ export function CambusaMenuView({
                                 {summary.prezziMancantiCount} prezzi da stimare o inserire in negozio
                             </p>
                         ) : (
-                            <p className="text-[11px] font-semibold text-scout-green-dark dark:text-emerald-300">
+                            <p className="text-[11px] font-bold text-scout-green-dark dark:text-emerald-300">
                                 Stima allineata ai prezzi salvati
                             </p>
                         )}
@@ -283,104 +293,165 @@ export function CambusaMenuView({
                     <button
                         type="button"
                         onClick={onNavigateToSpesa}
-                        className="group rounded-3xl bg-scout-green hover:bg-scout-green-dark text-white p-4 sm:p-5 flex items-center justify-between gap-4 shadow-sm transition-colors min-h-[84px] text-left cursor-pointer"
+                        style={SCOUT_PALETTES.sky.activeBodyStyle}
+                        className="orme-3d-btn group relative overflow-visible rounded-3xl border-2 text-white p-4 sm:p-5 flex items-center justify-between gap-4 min-h-[88px] text-left cursor-pointer"
                     >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                            <span className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                        <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[22px]">
+                            <span
+                                className="absolute inset-x-0 top-0 h-[48%]"
+                                style={{
+                                    background: 'linear-gradient(180deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 100%)',
+                                    borderBottomLeftRadius: '60% 28%',
+                                    borderBottomRightRadius: '60% 28%',
+                                }}
+                            />
+                            <svg
+                                viewBox="0 0 280 88"
+                                preserveAspectRatio="none"
+                                className="absolute inset-0 w-[calc(100%+32px)] h-full opacity-18 orme-chevron-flow"
+                            >
+                                {[-28, 0, 28, 56, 84, 112, 140, 168, 196, 224, 252].map((x) => (
+                                    <polygon
+                                        key={x}
+                                        points={`${x},0 ${x + 14},0 ${x + 28},44 ${x + 14},88 ${x},88 ${x + 14},44`}
+                                        fill="#FFFFFF"
+                                    />
+                                ))}
+                            </svg>
+                            <span className="absolute top-0 right-0">
+                                <ScoutCornerDrapeSvg type="rope" color="sky" active={true} className="w-16 h-11" />
+                            </span>
+                        </span>
+                        <span className="pointer-events-none absolute -top-3.5 left-4 z-10">
+                            <ScoutCrestSvg type="backpack_rope" active={true} className="w-11 h-6.5" />
+                        </span>
+                        <div className="relative z-10 flex items-center gap-3.5 min-w-0">
+                            <span className="w-12 h-12 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
                                 <ShoppingBasket size={24} aria-hidden="true" />
                             </span>
                             <div className="min-w-0">
-                                <p className="text-[11px] font-extrabold uppercase tracking-wide text-white/80">
+                                <p className="text-[11px] font-black uppercase tracking-wide text-white/90">
                                     Lista divisa per reparti
                                 </p>
-                                <p className="text-lg font-black leading-tight">
+                                <p className="text-lg font-black leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                     Vai alla Spesa ({summary.items.length} articoli)
                                 </p>
                             </div>
                         </div>
-                        <ArrowRight size={20} className="shrink-0 transition-transform group-hover:translate-x-1" aria-hidden="true" />
+                        <ArrowRight size={22} className="relative z-10 shrink-0 transition-transform group-hover:translate-x-1" aria-hidden="true" />
                     </button>
                 ) : (
                     <Link
                         to={`/cambusa/${plan.id}/spesa`}
-                        className="group rounded-3xl bg-scout-green hover:bg-scout-green-dark text-white p-4 sm:p-5 flex items-center justify-between gap-4 shadow-sm transition-colors min-h-[84px]"
+                        style={SCOUT_PALETTES.sky.activeBodyStyle}
+                        className="orme-3d-btn group relative overflow-visible rounded-3xl border-2 text-white p-4 sm:p-5 flex items-center justify-between gap-4 min-h-[88px]"
                     >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                            <span className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                        <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[22px]">
+                            <span
+                                className="absolute inset-x-0 top-0 h-[48%]"
+                                style={{
+                                    background: 'linear-gradient(180deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 100%)',
+                                    borderBottomLeftRadius: '60% 28%',
+                                    borderBottomRightRadius: '60% 28%',
+                                }}
+                            />
+                            <svg
+                                viewBox="0 0 280 88"
+                                preserveAspectRatio="none"
+                                className="absolute inset-0 w-[calc(100%+32px)] h-full opacity-18 orme-chevron-flow"
+                            >
+                                {[-28, 0, 28, 56, 84, 112, 140, 168, 196, 224, 252].map((x) => (
+                                    <polygon
+                                        key={x}
+                                        points={`${x},0 ${x + 14},0 ${x + 28},44 ${x + 14},88 ${x},88 ${x + 14},44`}
+                                        fill="#FFFFFF"
+                                    />
+                                ))}
+                            </svg>
+                            <span className="absolute top-0 right-0">
+                                <ScoutCornerDrapeSvg type="rope" color="sky" active={true} className="w-16 h-11" />
+                            </span>
+                        </span>
+                        <span className="pointer-events-none absolute -top-3.5 left-4 z-10">
+                            <ScoutCrestSvg type="backpack_rope" active={true} className="w-11 h-6.5" />
+                        </span>
+                        <div className="relative z-10 flex items-center gap-3.5 min-w-0">
+                            <span className="w-12 h-12 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
                                 <ShoppingBasket size={24} aria-hidden="true" />
                             </span>
                             <div className="min-w-0">
-                                <p className="text-[11px] font-extrabold uppercase tracking-wide text-white/80">
+                                <p className="text-[11px] font-black uppercase tracking-wide text-white/90">
                                     Lista divisa per reparti
                                 </p>
-                                <p className="text-lg font-black leading-tight">
+                                <p className="text-lg font-black leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                     Vai alla Spesa ({summary.items.length} articoli)
                                 </p>
                             </div>
                         </div>
-                        <ArrowRight size={20} className="shrink-0 transition-transform group-hover:translate-x-1" aria-hidden="true" />
+                        <ArrowRight size={22} className="relative z-10 shrink-0 transition-transform group-hover:translate-x-1" aria-hidden="true" />
                     </Link>
                 )}
             </div>
 
-            {/* Barra azioni menu */}
-            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
+            {/* Barra azioni menu 3D */}
+            <div className="orme-3d-panel bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <Scout3DCtaButton
+                        color="emerald"
+                        size="sm"
+                        drape="pine"
                         disabled={busy || isOfflineView}
+                        icon={<RefreshCw size={15} aria-hidden="true" />}
                         onClick={() => void handleRegenerateFree()}
-                        className="min-h-[44px] px-4 rounded-xl bg-scout-green hover:bg-scout-green-dark disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                        <RefreshCw size={15} aria-hidden="true" />
-                        <span>Rigenera solo i pasti liberi</span>
-                    </button>
+                        Rigenera solo i pasti liberi
+                    </Scout3DCtaButton>
 
-                    <button
-                        type="button"
+                    <Scout3DCtaButton
+                        color="amber"
+                        variant="surface"
+                        size="sm"
+                        crest="trophy_flame"
+                        drape="stars"
                         disabled={busy || isOfflineView}
+                        icon={<Award size={15} aria-hidden="true" />}
                         onClick={() => {
                             setRecipeModalMode('specialita');
                             setRecipeModalDefaultSlotId(undefined);
                             setShowRecipeModal(true);
                         }}
-                        className="min-h-[44px] px-3.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-xs font-extrabold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                        <Award size={15} aria-hidden="true" />
-                        <span>Specialità Cuoco</span>
-                    </button>
+                        Specialità Cuoco
+                    </Scout3DCtaButton>
 
-                    <button
-                        type="button"
+                    <Scout3DCtaButton
+                        color="purple"
+                        variant="surface"
+                        size="sm"
+                        drape="stars"
                         disabled={busy || isOfflineView}
+                        icon={<Plus size={15} aria-hidden="true" />}
                         onClick={() => {
                             setRecipeModalMode('gruppo');
                             setRecipeModalDefaultSlotId(undefined);
                             setShowRecipeModal(true);
                         }}
-                        className="min-h-[44px] px-3.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 text-xs font-bold text-gray-800 dark:text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                        <Plus size={15} aria-hidden="true" />
-                        <span>Nuova ricetta gruppo</span>
-                    </button>
+                        Nuova ricetta gruppo
+                    </Scout3DCtaButton>
 
-                    <button
-                        type="button"
+                    <Scout3DChoiceButton
+                        active={showVarietyPanel}
+                        color="sky"
+                        drape="contours"
+                        size="sm"
+                        icon={<SlidersHorizontal size={15} aria-hidden="true" />}
+                        title="Come varia il menu?"
                         onClick={() => setShowVarietyPanel((v) => !v)}
-                        aria-expanded={showVarietyPanel}
-                        className={cn(
-                            'min-h-[44px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer',
-                            showVarietyPanel
-                                ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-700 text-sky-900 dark:text-sky-200'
-                                : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200'
-                        )}
-                    >
-                        <SlidersHorizontal size={15} aria-hidden="true" />
-                        <span>Come varia il menu?</span>
-                    </button>
+                    />
                 </div>
 
-                <p className="text-xs font-bold text-gray-500 dark:text-gray-400">
+                <p className="text-xs font-bold text-gray-600 dark:text-gray-300">
                     Personalizza ogni pasto per portate (+ Primo, Secondo, Contorno, Frutta, Dolce) o chiedi all&apos;AI
                 </p>
             </div>
@@ -507,54 +578,45 @@ export function CambusaMenuView({
                 </section>
             )}
 
-            {/* Filtri giorno e unità E/G */}
+            {/* Filtri giorno e unità E/G 3D */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
-                    <button
-                        type="button"
+                <div className="flex gap-2 overflow-x-auto pb-1.5">
+                    <Scout3DChoiceButton
+                        active={selectedDay === 'tutti'}
+                        color="emerald"
+                        size="sm"
+                        align="center"
+                        title="Tutti i giorni"
                         onClick={() => setSelectedDay('tutti')}
-                        className={cn(
-                            'min-h-[44px] px-3.5 rounded-xl text-xs font-bold border cursor-pointer shrink-0',
-                            selectedDay === 'tutti'
-                                ? 'bg-scout-green text-white border-scout-green'
-                                : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'
-                        )}
-                    >
-                        Tutti i giorni
-                    </button>
+                        className="shrink-0"
+                    />
                     {dates.map((d, idx) => (
-                        <button
+                        <Scout3DChoiceButton
                             key={d}
-                            type="button"
+                            active={selectedDay === d}
+                            color="emerald"
+                            size="sm"
+                            align="center"
+                            title={`G${idx + 1} · ${formatCompactDateIt(d)}`}
                             onClick={() => setSelectedDay(d)}
-                            className={cn(
-                                'min-h-[44px] px-3.5 rounded-xl text-xs font-bold border cursor-pointer shrink-0',
-                                selectedDay === d
-                                    ? 'bg-scout-green text-white border-scout-green'
-                                    : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'
-                            )}
-                        >
-                            G{idx + 1} · {formatCompactDateIt(d)}
-                        </button>
+                            className="shrink-0"
+                        />
                     ))}
                 </div>
 
                 {units.length > 1 && (
-                    <div className="flex gap-1.5 overflow-x-auto pb-1">
+                    <div className="flex gap-2 overflow-x-auto pb-1.5">
                         {units.map((u) => (
-                            <button
+                            <Scout3DChoiceButton
                                 key={u.unitId}
-                                type="button"
+                                active={selectedUnitId === u.unitId}
+                                color="sky"
+                                size="sm"
+                                align="center"
+                                title={`${u.unitName} (${u.baseCount})`}
                                 onClick={() => setSelectedUnitId(u.unitId)}
-                                className={cn(
-                                    'min-h-[44px] px-3 rounded-xl text-xs font-bold border cursor-pointer shrink-0',
-                                    selectedUnitId === u.unitId
-                                        ? 'bg-sky-700 text-white border-sky-700'
-                                        : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'
-                                )}
-                            >
-                                {u.unitName} ({u.baseCount})
-                            </button>
+                                className="shrink-0"
+                            />
                         ))}
                     </div>
                 )}
@@ -637,10 +699,10 @@ export function CambusaMenuView({
                                         <article
                                             key={slot.id}
                                             className={cn(
-                                                'bg-white dark:bg-gray-800 border rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 shadow-xs',
+                                                'orme-3d-panel bg-white dark:bg-gray-800 border-2 rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-3.5',
                                                 assign?.blockingIssue
-                                                    ? 'border-red-300 dark:border-red-800'
-                                                    : 'border-gray-200 dark:border-gray-700'
+                                                    ? 'border-red-400 dark:border-red-800'
+                                                    : 'border-emerald-200/90 dark:border-gray-700'
                                             )}
                                         >
                                             <div className="space-y-3">

@@ -3,6 +3,7 @@ import { Location, PricingInfo } from '@/types';
 import { Link } from 'react-router-dom';
 import { cn, getStalenessInfo } from '@/lib/utils';
 import { formatProvinceLabel, hasVerifiedLocationCoordinates } from '@/lib/locationSearch';
+import { ScoutCornerDrapeSvg } from '@/components/ui/ScoutTactile';
 
 interface LocationCardProps {
     location: Location;
@@ -72,18 +73,28 @@ export default function LocationCard({ location, unreadModificationsCount }: Loc
     return (
         <Link
             to={`/location/${location.id}`}
-            className="block relative group select-none w-full min-w-0 max-w-full rounded-2xl"
+            className="block relative group select-none w-full min-w-0 max-w-full rounded-3xl"
         >
             <article
                 className={cn(
-                    'bg-white dark:bg-gray-800 rounded-2xl shadow-xs border transition-all duration-200 active:scale-[0.99] relative overflow-hidden flex flex-col justify-between h-full w-full min-w-0 max-w-full',
+                    'orme-3d-panel orme-3d-card-hover bg-white dark:bg-gray-800 rounded-3xl border-2 relative overflow-hidden flex flex-col justify-between h-full w-full min-w-0 max-w-full',
                     isCandidate
                         ? 'border-amber-400 dark:border-amber-600'
                         : avail
                           ? 'border-amber-400 dark:border-amber-700'
-                          : 'border-gray-250 dark:border-gray-700 hover:border-scout-green hover:shadow-md dark:hover:border-emerald-500/70'
+                          : 'border-emerald-200/90 dark:border-gray-700 hover:border-emerald-500 dark:hover:border-emerald-500/80'
                 )}
             >
+                {!isCandidate && !avail && (
+                    <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0">
+                        <ScoutCornerDrapeSvg
+                            type={location.hasTents ? 'pine' : 'contours'}
+                            color={location.hasTents ? 'emerald' : 'sky'}
+                            active={false}
+                            className="w-16 h-11"
+                        />
+                    </span>
+                )}
                 {/* Fascia Candidato da Confermare (mai presentata come corrispondenza certa) */}
                 {isCandidate && (
                     <div className="bg-amber-100 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200 border-b border-amber-300 dark:border-amber-700 px-3.5 py-2 text-xs font-bold flex items-start gap-2">

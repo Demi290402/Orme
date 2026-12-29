@@ -19,6 +19,7 @@ import { dispatchGroupNotification } from '@/lib/notifications';
 import { sendGroupEmailNotification } from '@/lib/emailNotification';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { addPointsWithStats } from '@/lib/gamification';
+import { Scout3DChoiceButton } from '@/components/ui/ScoutTactile';
 
 type TabType = 'presenze' | 'odg' | 'sezioni' | 'anteprima';
 
@@ -564,26 +565,25 @@ const handleNotifyInApp = async () => {
             </div>
             )}
 
-            {/* Navigation Tabs */}
+            {/* Navigation Tabs 3D */}
             {!viewMode && (
-            <div className="flex bg-white dark:bg-gray-800 p-1 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-x-auto scrollbar-hide no-print">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 no-print">
                 {(['presenze', 'odg', 'sezioni', 'anteprima'] as TabType[]).map((tab) => (
-                    <button
+                    <Scout3DChoiceButton
                         key={tab}
+                        active={activeTab === tab}
+                        color={tab === 'anteprima' ? 'sky' : tab === 'odg' ? 'wood' : tab === 'sezioni' ? 'amber' : 'emerald'}
+                        drape={tab === 'anteprima' ? 'rope' : tab === 'odg' ? 'stars' : 'pine'}
+                        size="md"
+                        icon={
+                            tab === 'presenze' ? <Users size={16} /> :
+                            tab === 'odg' ? <FileText size={16} /> :
+                            tab === 'sezioni' ? <Puzzle size={16} /> :
+                            <Eye size={16} />
+                        }
+                        title={tab === 'odg' ? 'O.D.G.' : tab.charAt(0).toUpperCase() + tab.slice(1)}
                         onClick={() => setActiveTab(tab)}
-                        className={cn(
-                            "flex-1 flex items-center justify-center gap-2 py-3 px-6 rounded-xl font-bold text-sm transition-all whitespace-nowrap",
-                            activeTab === tab 
-                                ? "bg-scout-green text-white shadow-md ring-1 ring-green-100" 
-                                : "text-gray-400 hover:text-gray-600 hover:bg-gray-50 dark:bg-gray-700"
-                        )}
-                    >
-                        {tab === 'presenze' && <Users size={16} />}
-                        {tab === 'odg' && <FileText size={16} />}
-                        {tab === 'sezioni' && <Puzzle size={16} />}
-                        {tab === 'anteprima' && <Eye size={16} />}
-                        <span className="capitalize">{tab === 'odg' ? 'O.D.G.' : tab}</span>
-                    </button>
+                    />
                 ))}
             </div>
             )}

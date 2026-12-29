@@ -1,7 +1,13 @@
-import { Check, Plus, ShoppingBag, Store, Trash2, Compass, Flame, Wallet, Sparkles } from 'lucide-react';
+import { Plus, ShoppingBag, Store, Trash2 } from 'lucide-react';
 import { formatCompactDateIt } from '@/lib/cambusa/dates';
 import { ShoppingWindow, StoreDef } from '@/lib/cambusa/types';
-import { cn } from '@/lib/utils';
+import {
+    Scout3DChoiceButton,
+    Scout3DCtaButton,
+    ScoutCrestType,
+    ScoutDrapeType,
+    ScoutThemeColor,
+} from '@/components/ui/ScoutTactile';
 
 export type CookingStyleFocus = 'pratico' | 'risparmio' | 'una_pentola' | 'tradizione';
 
@@ -14,91 +20,68 @@ const STYLE_CARDS: Array<{
     id: CookingStyleFocus;
     label: string;
     subtitle: string;
-    accentCls: string;
-    icon: typeof Flame;
+    color: ScoutThemeColor;
+    crest: ScoutCrestType;
+    drape: ScoutDrapeType;
 }> = [
     {
         id: 'pratico',
         label: 'Pratico e veloce',
-        subtitle: 'Poca fatica tra un’attività e l’altra',
-        accentCls: 'bg-sky-50 text-sky-900 border-sky-200 dark:bg-sky-950/40 dark:text-sky-200 dark:border-sky-800',
-        icon: Compass,
+        subtitle: 'Poca fatica tra le attività',
+        color: 'sky',
+        crest: 'compass',
+        drape: 'rope',
     },
     {
         id: 'risparmio',
         label: 'Budget leggero',
-        subtitle: 'Privilegia ricette semplici ed economiche',
-        accentCls: 'bg-emerald-50 text-emerald-900 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:border-emerald-800',
-        icon: Wallet,
+        subtitle: 'Ricette semplici ed economiche',
+        color: 'emerald',
+        crest: 'backpack_rope',
+        drape: 'pine',
     },
     {
         id: 'una_pentola',
         label: 'Poche pentole',
-        subtitle: 'Ideale per campo e lavaggio veloce',
-        accentCls: 'bg-amber-50 text-amber-900 border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-800',
-        icon: Flame,
+        subtitle: 'Campo e lavaggio veloce',
+        color: 'amber',
+        crest: 'campfire',
+        drape: 'footprints',
     },
     {
         id: 'tradizione',
         label: 'Tradizione scout',
-        subtitle: 'Varietà equilibrata e piatti da campo',
-        accentCls: 'bg-purple-50 text-purple-900 border-purple-200 dark:bg-purple-950/40 dark:text-purple-200 dark:border-purple-800',
-        icon: Sparkles,
+        subtitle: 'Varietà e piatti da campo',
+        color: 'purple',
+        crest: 'trophy_flame',
+        drape: 'stars',
     },
 ];
 
 /**
- * Griglia di card atmosfera/stile cucina (video frames 00:03) adattata al gergo scout Orme.
+ * Griglia 3D tattile di card atmosfera/stile cucina a tema Orme / Scout.
  */
 export function CookingStylePicker({ selectedFocus, onSelectFocus }: CookingStylePickerProps) {
     return (
         <div className="space-y-2">
-            <span className="text-xs font-bold text-gray-700 dark:text-gray-200">
+            <span className="text-xs font-extrabold text-gray-800 dark:text-gray-200 block">
                 Stile della cambusa
             </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {STYLE_CARDS.map((card) => {
-                    const Icon = card.icon;
-                    const active = selectedFocus === card.id;
-                    return (
-                        <button
-                            key={card.id}
-                            type="button"
-                            onClick={() => onSelectFocus(card.id)}
-                            aria-pressed={active}
-                            className={cn(
-                                'relative rounded-2xl border p-3 text-left transition-all cursor-pointer min-h-[82px] flex flex-col justify-between gap-2',
-                                active
-                                    ? 'bg-scout-green text-white border-scout-green shadow-sm scale-[1.01]'
-                                    : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 hover:border-scout-green/60'
-                            )}
-                        >
-                            <div className="flex items-center justify-between gap-1">
-                                <span
-                                    className={cn(
-                                        'w-8 h-8 rounded-xl flex items-center justify-center border text-xs',
-                                        active ? 'bg-white/20 border-white/30 text-white' : card.accentCls
-                                    )}
-                                >
-                                    <Icon size={16} aria-hidden="true" />
-                                </span>
-                                {active && (
-                                    <span className="w-5 h-5 rounded-full bg-white text-scout-green flex items-center justify-center">
-                                        <Check size={12} strokeWidth={3} aria-hidden="true" />
-                                    </span>
-                                )}
-                            </div>
-                            <div>
-                                <p className={cn('text-xs font-black leading-tight', active ? 'text-white' : 'text-gray-900 dark:text-white')}>
-                                    {card.label}
-                                </p>
-                                <p className={cn('text-[10px] leading-tight mt-0.5', active ? 'text-white/85' : 'text-gray-500 dark:text-gray-400')}>
-                                    {card.subtitle}
-                                </p>
-                            </div>
-                        </button>
-                    );
-                })}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-2.5 gap-y-4 pt-2.5">
+                {STYLE_CARDS.map((card) => (
+                    <Scout3DChoiceButton
+                        key={card.id}
+                        active={selectedFocus === card.id}
+                        color={card.color}
+                        crest={card.crest}
+                        drape={card.drape}
+                        size="lg"
+                        showCheckBadge={true}
+                        title={card.label}
+                        subtitle={card.subtitle}
+                        onClick={() => onSelectFocus(card.id)}
+                    />
+                ))}
             </div>
         </div>
     );
@@ -107,36 +90,46 @@ export function CookingStylePicker({ selectedFocus, onSelectFocus }: CookingStyl
 const STORE_PRESETS: Array<{
     id: string;
     nome: string;
-    shortBadge: string;
-    colorCls: string;
+    subtitle: string;
+    color: ScoutThemeColor;
+    crest: ScoutCrestType;
+    drape: ScoutDrapeType;
     tipologia: StoreDef['tipologia'];
 }> = [
     {
         id: 'store_supermercato',
         nome: 'Supermercato',
-        shortBadge: 'SUPER',
-        colorCls: 'bg-sky-600 text-white',
+        subtitle: 'Spesa completa reparti',
+        color: 'sky',
+        crest: 'backpack_rope',
+        drape: 'rope',
         tipologia: 'supermercato',
     },
     {
         id: 'store_discount',
-        nome: 'Alimentari / Spesa locale',
-        shortBadge: 'ALIM',
-        colorCls: 'bg-amber-500 text-gray-950',
+        nome: 'Alimentari locale',
+        subtitle: ' Paese o spaccio vicino',
+        color: 'amber',
+        crest: 'wheat_gift',
+        drape: 'checkered',
         tipologia: 'altro',
     },
     {
         id: 'store_mercato',
         nome: 'Mercato / Bottega',
-        shortBadge: 'MKT',
-        colorCls: 'bg-emerald-600 text-white',
+        subtitle: 'Freschi, pane e frutta',
+        color: 'emerald',
+        crest: 'footprints',
+        drape: 'pine',
         tipologia: 'mercato',
     },
     {
         id: 'store_decido_dopo',
         nome: 'Decido dopo',
-        shortBadge: 'DOPO',
-        colorCls: 'bg-gray-600 text-white',
+        subtitle: 'Lista unica generica',
+        color: 'slate',
+        crest: 'compass',
+        drape: 'contours',
         tipologia: 'decido_dopo',
     },
 ];
@@ -147,58 +140,32 @@ interface StoreTilePickerProps {
 }
 
 /**
- * Griglia di tile negozi con badge + segno di spunta nell'angolo (video frames 00:01–00:02).
+ * Griglia 3D tattile di tile negozi con stemmi Scout e spunta attiva.
  */
 export function StoreTilePicker({ selectedStores, onToggleStore }: StoreTilePickerProps) {
     const activeIds = new Set(selectedStores.map((s) => s.id));
 
     return (
         <div className="space-y-2.5">
-            <h3 className="text-sm font-extrabold text-gray-900 dark:text-white flex items-center gap-1.5">
+            <h3 className="text-sm font-black text-gray-900 dark:text-white flex items-center gap-1.5">
                 <Store size={16} className="text-scout-green" aria-hidden="true" />
                 <span>Dove pensi di comprare?</span>
             </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {STORE_PRESETS.map((preset) => {
-                    const selected = activeIds.has(preset.id);
-                    return (
-                        <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => onToggleStore(preset)}
-                            aria-pressed={selected}
-                            className={cn(
-                                'relative min-h-[84px] rounded-2xl border p-3 flex flex-col items-center justify-center gap-2 transition-all cursor-pointer',
-                                selected
-                                    ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-scout-green shadow-xs'
-                                    : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 hover:border-scout-green/60'
-                            )}
-                        >
-                            <span
-                                className={cn(
-                                    'absolute top-2 right-2 w-5 h-5 rounded-full flex items-center justify-center border text-xs',
-                                    selected
-                                        ? 'bg-scout-green border-scout-green text-white'
-                                        : 'border-gray-300 dark:border-gray-600 text-transparent'
-                                )}
-                            >
-                                <Check size={12} strokeWidth={3} aria-hidden="true" />
-                            </span>
-
-                            <span
-                                className={cn(
-                                    'px-2.5 py-1 rounded-xl text-[11px] font-black tracking-wide shadow-2xs',
-                                    preset.colorCls
-                                )}
-                            >
-                                {preset.shortBadge}
-                            </span>
-                            <span className="text-xs font-extrabold text-gray-900 dark:text-white text-center leading-tight">
-                                {preset.nome}
-                            </span>
-                        </button>
-                    );
-                })}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-2.5 gap-y-4 pt-2.5">
+                {STORE_PRESETS.map((preset) => (
+                    <Scout3DChoiceButton
+                        key={preset.id}
+                        active={activeIds.has(preset.id)}
+                        color={preset.color}
+                        crest={preset.crest}
+                        drape={preset.drape}
+                        size="lg"
+                        showCheckBadge={true}
+                        title={preset.nome}
+                        subtitle={preset.subtitle}
+                        onClick={() => onToggleStore(preset)}
+                    />
+                ))}
             </div>
         </div>
     );
@@ -212,7 +179,7 @@ interface ShoppingSackCalendarProps {
 }
 
 /**
- * Schede "sacchetto spesa" per le finestre di acquisto e rifornimenti (video frames 00:12–00:15).
+ * Schede 3D "sacchetto spesa" per le finestre di acquisto e rifornimenti.
  */
 export function ShoppingSackCalendar({
     finestre,
@@ -223,28 +190,29 @@ export function ShoppingSackCalendar({
     return (
         <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold text-gray-900 dark:text-white flex items-center gap-1.5">
+                <h3 className="text-sm font-black text-gray-900 dark:text-white flex items-center gap-1.5">
                     <ShoppingBag size={16} className="text-scout-green" aria-hidden="true" />
                     <span>Momenti di spesa</span>
                 </h3>
-                <button
-                    type="button"
+                <Scout3DCtaButton
+                    color="emerald"
+                    variant="surface"
+                    size="sm"
+                    icon={<Plus size={14} aria-hidden="true" />}
                     onClick={onAddWindow}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-scout-green-dark dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer border border-emerald-200 dark:border-emerald-800"
                 >
-                    <Plus size={14} aria-hidden="true" />
-                    <span>Aggiungi rifornimento</span>
-                </button>
+                    Aggiungi rifornimento
+                </Scout3DCtaButton>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {finestre.map((w, idx) => (
                     <div
                         key={w.id}
-                        className="rounded-2xl border border-gray-200 dark:border-gray-700 p-3.5 bg-[#FAF8F4] dark:bg-gray-900/50 space-y-2.5"
+                        className="orme-3d-panel rounded-2xl border-2 border-amber-200/90 dark:border-gray-700 p-3.5 bg-[#FAF8F4] dark:bg-gray-900/60 space-y-2.5"
                     >
                         <div className="flex items-center gap-2.5">
-                            <div className="w-10 h-10 rounded-2xl bg-white dark:bg-gray-800 border border-amber-200 dark:border-amber-800/70 flex items-center justify-center shrink-0">
+                            <div className="w-10 h-10 rounded-2xl bg-white dark:bg-gray-800 border-2 border-amber-300 dark:border-amber-700 flex items-center justify-center shrink-0 shadow-2xs">
                                 <ShoppingBag size={18} className="text-scout-green" aria-hidden="true" />
                             </div>
                             <div className="min-w-0 flex-1">

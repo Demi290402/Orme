@@ -8,6 +8,7 @@ import {
 import { getMembriCoCa, getVerbali, calculateScoutYear, formatScoutYear } from '@/lib/verbali';
 import { cn } from '@/lib/utils';
 import { MembroCoCa, Verbale } from '@/types';
+import { Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 
 interface MemberStats {
     id: string;
@@ -179,54 +180,53 @@ export default function VerbaliStats() {
 
     return (
         <div className="space-y-6 pb-20 animate-in fade-in duration-500 w-full mx-auto">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                    <button 
-                        onClick={() => navigate('/verbali')}
-                        className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-colors cursor-pointer"
-                        title="Torna ai Verbali"
-                    >
-                        <ChevronLeft size={22} className="dark:text-white" />
-                    </button>
-                    <div>
-                        <h1 className="text-xl sm:text-2xl font-serif font-black text-scout-brown dark:text-amber-400">
-                            Reportistica Presenze
-                        </h1>
-                        <p className="text-xs text-gray-400 dark:text-gray-500">
-                            Frequenze e statistiche di partecipazione della Comunità Capi
-                        </p>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-2 flex-wrap">
-                    {/* Anno Associativo Selector */}
-                    <div className="flex items-center gap-2 bg-white dark:bg-gray-800 p-1.5 px-3 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-xs">
-                        <Calendar size={15} className="text-scout-green shrink-0" />
-                        <select
-                            value={selectedAnnoScout}
-                            onChange={e => setSelectedAnnoScout(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-                            className="text-xs font-bold bg-transparent text-gray-800 dark:text-gray-100 outline-none cursor-pointer"
+            {/* Header 3D Illustrato Scout */}
+            <ScoutPageHero
+                badge="Diario di Bordo"
+                title="Reportistica Presenze"
+                subtitle="Frequenze e statistiche di partecipazione della Comunità Capi"
+                color="amber"
+                crest="trophy_flame"
+                drape="stars"
+                actions={
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <Scout3DCtaButton
+                            color="slate"
+                            variant="surface"
+                            size="sm"
+                            icon={<ChevronLeft size={16} />}
+                            onClick={() => navigate('/verbali')}
                         >
-                            <option value="all">Tutti gli anni associativi</option>
-                            {availableYears.map(year => (
-                                <option key={year} value={year}>
-                                    A.A. {formatScoutYear(year)} {year === calculateScoutYear() ? '(In corso)' : ''}
-                                </option>
-                            ))}
-                        </select>
+                            Verbali
+                        </Scout3DCtaButton>
+                        <div className="flex items-center gap-2 bg-white dark:bg-gray-800 py-2 px-3 rounded-xl border-2 border-gray-200 dark:border-gray-700">
+                            <Calendar size={15} className="text-scout-green shrink-0" />
+                            <select
+                                value={selectedAnnoScout}
+                                onChange={e => setSelectedAnnoScout(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                                className="text-xs font-bold bg-transparent text-gray-800 dark:text-gray-100 outline-none cursor-pointer"
+                            >
+                                <option value="all">Tutti gli anni associativi</option>
+                                {availableYears.map(year => (
+                                    <option key={year} value={year}>
+                                        A.A. {formatScoutYear(year)} {year === calculateScoutYear() ? '(In corso)' : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <Scout3DCtaButton
+                            color="emerald"
+                            size="sm"
+                            drape="pine"
+                            icon={<FileSpreadsheet size={16} />}
+                            onClick={handleExportExcel}
+                            title="Esporta in Excel (CSV)"
+                        >
+                            Esporta Excel
+                        </Scout3DCtaButton>
                     </div>
-
-                    <button 
-                        onClick={handleExportExcel}
-                        className="bg-green-50 dark:bg-green-900/20 text-scout-green dark:text-emerald-400 p-2.5 rounded-2xl border border-green-100 dark:border-green-800/50 flex items-center gap-2 text-xs font-bold hover:bg-green-100 dark:hover:bg-green-900/40 transition-colors cursor-pointer shrink-0 shadow-xs"
-                        title="Esporta in Excel (CSV)"
-                    >
-                        <FileSpreadsheet size={16} />
-                        <span className="hidden sm:inline">Esporta Excel</span>
-                    </button>
-                </div>
-            </div>
+                }
+            />
 
             {/* Overview Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

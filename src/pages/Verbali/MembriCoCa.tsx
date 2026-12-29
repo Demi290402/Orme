@@ -17,6 +17,7 @@ import { GroupInvite, MembroCoCa, User, Verbale } from '@/types';
 import { cn } from '@/lib/utils';
 import UserAvatar from '@/components/UserAvatar';
 import ShareAppModal from '@/components/ShareAppModal';
+import { Scout3DChoiceButton, Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 
 export default function MembriCoCaPage() {
     const navigate = useNavigate();
@@ -314,62 +315,53 @@ export default function MembriCoCaPage() {
 
     return (
         <div className="space-y-6 pb-20 w-full mx-auto">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                    <button 
+            {/* Header 3D Illustrato Scout */}
+            <ScoutPageHero
+                badge="Comunità Capi"
+                title="Censimento & Accessi"
+                subtitle={`${currentUser?.groupName || 'Gruppo Scout'} · Gestione capi attivi, storici e codici invito`}
+                color="purple"
+                crest="notebook_lily"
+                drape="stars"
+                actions={
+                    <Scout3DCtaButton
+                        color="slate"
+                        variant="surface"
+                        size="sm"
+                        icon={<ArrowLeft size={16} />}
                         onClick={() => navigate('/verbali')}
-                        className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-colors cursor-pointer"
-                        title="Torna ai Verbali"
                     >
-                        <ArrowLeft size={20} />
-                    </button>
-                    <div>
-                        <h1 className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white">
-                            Comunità Capi
-                        </h1>
-                        <p className="text-xs text-gray-400 dark:text-gray-400">
-                            {currentUser?.groupName || 'Gruppo Scout'} • Gestione Censimento & Privacy
-                        </p>
-                    </div>
-                </div>
-
-                {/* Tabs Switcher */}
-                <div className="flex bg-gray-150 dark:bg-gray-800 p-1 rounded-2xl shrink-0">
-                    <button
+                        Verbali
+                    </Scout3DCtaButton>
+                }
+            >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+                    <Scout3DChoiceButton
+                        active={activeTab === 'censimento'}
+                        color="emerald"
+                        crest="footprints"
+                        drape="pine"
+                        size="md"
+                        badgeCount={orphanedMembers.length > 0 ? orphanedMembers.length : undefined}
+                        icon={<Users size={16} />}
+                        title={`Censimento (${activeMembri.length})`}
+                        subtitle="Branche, ruoli e capi storici"
                         onClick={() => setActiveTab('censimento')}
-                        className={cn(
-                            "flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer",
-                            activeTab === 'censimento'
-                                ? "bg-white dark:bg-gray-900 text-scout-green shadow-xs"
-                                : "text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"
-                        )}
-                    >
-                        <Users size={15} />
-                        <span>Censimento ({activeMembri.length})</span>
-                        {orphanedMembers.length > 0 && (
-                            <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-                        )}
-                    </button>
-                    <button
+                    />
+                    <Scout3DChoiceButton
+                        active={activeTab === 'sicurezza'}
+                        color="purple"
+                        crest="lantern"
+                        drape="stars"
+                        size="md"
+                        badgeCount={pendingUsers.length > 0 ? pendingUsers.length : undefined}
+                        icon={<ShieldCheck size={16} />}
+                        title="Sicurezza & Accessi"
+                        subtitle="Approvazioni e codici invito"
                         onClick={() => setActiveTab('sicurezza')}
-                        className={cn(
-                            "flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer relative",
-                            activeTab === 'sicurezza'
-                                ? "bg-white dark:bg-gray-900 text-scout-green shadow-xs"
-                                : "text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"
-                        )}
-                    >
-                        <ShieldCheck size={15} />
-                        <span>Sicurezza & Accessi</span>
-                        {pendingUsers.length > 0 && (
-                            <span className="w-4 h-4 bg-amber-500 text-white rounded-full text-[9px] font-black flex items-center justify-center animate-pulse">
-                                {pendingUsers.length}
-                            </span>
-                        )}
-                    </button>
+                    />
                 </div>
-            </div>
+            </ScoutPageHero>
 
             {/* TAB 1: CENSIMENTO BRANCHE & RUOLI */}
             {activeTab === 'censimento' && (

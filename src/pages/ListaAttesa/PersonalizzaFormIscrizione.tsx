@@ -17,6 +17,7 @@ import {
 } from '@/types';
 import { getUser } from '@/lib/data';
 import { compressImage, getBase64SizeInKB } from '@/lib/imageCompression';
+import { Scout3DCtaButton } from '@/components/ui/ScoutTactile';
 import {
     ArrowLeft,
     Plus,
@@ -465,14 +466,16 @@ export default function PersonalizzaFormIscrizione() {
                             <span className="hidden sm:inline">Anteprima</span>
                         </a>
                     )}
-                    <button
-                        onClick={handleSave}
+                    <Scout3DCtaButton
+                        color="emerald"
+                        size="sm"
+                        drape="pine"
                         disabled={saving}
-                        className="px-4 py-2 bg-scout-green hover:bg-scout-green-dark text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                        icon={<Save className="w-4 h-4" />}
+                        onClick={handleSave}
                     >
-                        <Save className="w-4 h-4" />
-                        <span>{saving ? 'Salvataggio...' : 'Salva Modulo'}</span>
-                    </button>
+                        {saving ? 'Salvataggio...' : 'Salva Modulo'}
+                    </Scout3DCtaButton>
                 </div>
             </header>
 

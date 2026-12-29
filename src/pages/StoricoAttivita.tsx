@@ -4,6 +4,7 @@ import { getStorico, salvaEventoStorico, eliminaEventoStorico, EventoStorico } f
 import { getUser } from '@/lib/data';
 import { User as UserType } from '@/types';
 import { addPointsWithStats } from '@/lib/gamification';
+import { Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 import { cn } from '@/lib/utils';
 
 const BRANCH_COLORS: Record<string, string> = {
@@ -158,33 +159,39 @@ export default function StoricoAttivita() {
 
     return (
         <div className="pb-24 w-full mx-auto space-y-8">
-            <header className="mb-8 flex items-center justify-between">
-                <div>
-                    <h1 className="text-3xl font-black flex items-center gap-3 text-scout-blue dark:text-blue-400">
-                        <Archive size={32} />
-                        Storico Attività
-                    </h1>
-                    <p className="text-gray-500 mt-1 dark:text-gray-400 font-medium tracking-wide">
-                        L'enciclopedia delle route, campi e caccie della storia del gruppo.
-                    </p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={() => reload(true)}
-                        disabled={loading}
-                        className="p-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-750 text-gray-700 dark:text-gray-300 rounded-2xl shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-all flex items-center justify-center cursor-pointer"
-                        title="Ricarica storico (forza sincronizzazione)"
-                    >
-                        <RotateCw size={18} className={cn(loading && "animate-spin text-scout-blue")} />
-                    </button>
-                    <button
-                        onClick={() => setShowForm(true)}
-                        className="shrink-0 bg-scout-blue hover:bg-blue-700 text-white p-3.5 rounded-2xl shadow-lg transition-all flex items-center gap-2 font-bold focus:ring-4 focus:ring-blue-500/30 active:scale-95"
-                    >
-                        <Plus size={20} /> <span className="hidden sm:inline">Aggiungi Memoria</span>
-                    </button>
-                </div>
-            </header>
+            <ScoutPageHero
+                badge="Memoria di Gruppo"
+                title="Storico Attività"
+                subtitle="L'enciclopedia delle route, campi estivi e vacanze di branco nella storia del gruppo."
+                color="sky"
+                crest="compass"
+                drape="contours"
+                actions={
+                    <div className="flex items-center gap-2">
+                        <Scout3DCtaButton
+                            color="slate"
+                            variant="surface"
+                            size="sm"
+                            onClick={() => reload(true)}
+                            disabled={loading}
+                            title="Ricarica storico (forza sincronizzazione)"
+                            className="px-3.5"
+                        >
+                            <RotateCw size={17} className={cn(loading && 'animate-spin text-scout-blue')} />
+                        </Scout3DCtaButton>
+                        <Scout3DCtaButton
+                            color="sky"
+                            size="md"
+                            drape="contours"
+                            chevronFlow={true}
+                            icon={<Plus size={18} />}
+                            onClick={() => setShowForm(true)}
+                        >
+                            Aggiungi Memoria
+                        </Scout3DCtaButton>
+                    </div>
+                }
+            />
 
             {/* Modal Form */}
             {showForm && (

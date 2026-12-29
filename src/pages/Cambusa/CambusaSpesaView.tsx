@@ -35,6 +35,7 @@ import {
 } from '@/lib/cambusa/service';
 import { resolveShoppingWindowsSorted } from '@/lib/cambusa/shopping';
 import { isOnline } from '@/lib/offline';
+import { Scout3DChoiceButton, Scout3DCtaButton } from '@/components/ui/ScoutTactile';
 import { cn } from '@/lib/utils';
 
 interface CambusaSpesaViewProps {
@@ -408,8 +409,8 @@ export function CambusaSpesaView({
                 </section>
             )}
 
-            {/* Riepilogo totali spesa + Opt-in offline */}
-            <section className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl p-4 sm:p-5 space-y-4">
+            {/* Riepilogo totali spesa + Opt-in offline 3D */}
+            <section className="orme-3d-panel bg-white dark:bg-gray-800 border-2 border-sky-200/90 dark:border-gray-700 rounded-3xl p-4 sm:p-5 space-y-4">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                     <div className="rounded-2xl bg-gray-50 dark:bg-gray-900/50 p-3">
                         <p className="text-gray-500 dark:text-gray-400">Articoli presi</p>
@@ -508,29 +509,27 @@ export function CambusaSpesaView({
                 )}
 
                 {(['tutti', 'da_comprare', 'presi'] as const).map((st) => (
-                    <button
+                    <Scout3DChoiceButton
                         key={st}
-                        type="button"
+                        active={filterStatus === st}
+                        color={st === 'da_comprare' ? 'amber' : st === 'presi' ? 'emerald' : 'sky'}
+                        size="sm"
+                        align="center"
+                        title={st === 'tutti' ? 'Tutti' : st === 'da_comprare' ? 'Da comprare' : 'Presi'}
                         onClick={() => setFilterStatus(st)}
-                        className={cn(
-                            'min-h-[44px] px-3.5 rounded-xl border text-xs font-bold cursor-pointer',
-                            filterStatus === st
-                                ? 'bg-scout-green text-white border-scout-green'
-                                : 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-gray-200 dark:border-gray-600'
-                        )}
-                    >
-                        {st === 'tutti' ? 'Tutti' : st === 'da_comprare' ? 'Da comprare' : 'Presi'}
-                    </button>
+                    />
                 ))}
 
                 {(!isOnlyShop || isGuestMode) && online && (
-                    <button
-                        type="button"
+                    <Scout3DCtaButton
+                        color="emerald"
+                        variant="surface"
+                        size="sm"
+                        icon={<Plus size={15} />}
                         onClick={() => setShowAddExtra((v) => !v)}
-                        className="min-h-[44px] px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-scout-green-dark dark:text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                        <Plus size={15} /> Aggiungi extra
-                    </button>
+                        Aggiungi extra
+                    </Scout3DCtaButton>
                 )}
             </div>
 
@@ -649,7 +648,7 @@ export function CambusaSpesaView({
                             return (
                             <div
                                 key={`${winId}_${dept}`}
-                                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl overflow-hidden shadow-xs"
+                                className="orme-3d-panel bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-3xl overflow-hidden"
                             >
                                 <div className={cn('px-4 py-2.5 border-b flex items-center justify-between gap-2', theme.headerBgCls)}>
                                     <span className={cn('px-3 py-1 rounded-full text-xs font-black tracking-wide shadow-2xs', theme.pillCls)}>
@@ -687,10 +686,10 @@ export function CambusaSpesaView({
                                                         aria-pressed={item.preso}
                                                         aria-label={`Segna ${item.nome} come ${item.preso ? 'da comprare' : 'preso'}`}
                                                         className={cn(
-                                                            'min-w-[44px] min-h-[44px] rounded-full border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer',
+                                                            'orme-3d-btn min-w-[44px] min-h-[44px] rounded-full border-2 flex items-center justify-center shrink-0 cursor-pointer',
                                                             item.preso
-                                                                ? 'bg-scout-green border-scout-green text-white cambusa-check-pop'
-                                                                : 'bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-500 text-transparent hover:border-scout-green'
+                                                                ? 'bg-scout-green border-[#0F4D28] text-white shadow-[0_3px_0_#0D4222] cambusa-check-pop'
+                                                                : 'bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-500 shadow-[0_3px_0_rgba(148,163,184,0.3)] text-transparent hover:border-scout-green'
                                                         )}
                                                     >
                                                         <Check size={18} strokeWidth={3} />

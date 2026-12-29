@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Save, ChevronLeft, Brush, Type } from 'lucide-react';
+import { Save, ChevronLeft, Type } from 'lucide-react';
 import RichTextEditor from '@/components/RichTextEditor';
 import { getImpostazioniVerbali, saveImpostazioniVerbali, ImpostazioniVerbali } from '@/lib/verbali';
+import { Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 import { cn } from '@/lib/utils';
 
 const FONTS = [
@@ -53,34 +54,38 @@ export default function ImpostazioniVerbale() {
 
     return (
         <div className="space-y-6 pb-20">
-            {/* Context Header */}
-            <div className="flex items-center justify-between gap-4">
-                <button 
-                    onClick={() => navigate('/verbali')}
-                    className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full transition-colors"
-                >
-                    <ChevronLeft size={24} className="dark:text-white" />
-                </button>
-                <div className="flex-1">
-                    <h1 className="text-xl font-serif font-black text-scout-brown dark:text-scout-brown-light flex items-center gap-2">
-                        <Brush className="text-scout-blue dark:text-scout-blue-light" />
-                        Personalizzazione Verbale
-                    </h1>
-                </div>
-                <div className="flex items-center gap-3">
-                    <button
-                        onClick={handleSave}
-                        disabled={saving}
-                        className={cn(
-                            "bg-scout-green text-white px-4 py-2 rounded-xl font-bold shadow-md transition-all flex items-center gap-2",
-                            saving ? "opacity-50 cursor-not-allowed" : "hover:bg-scout-green-dark active:scale-95"
-                        )}
-                    >
-                        <Save size={18} />
-                        {saving ? 'Salvataggio...' : 'Salva'}
-                    </button>
-                </div>
-            </div>
+            {/* Context Header 3D */}
+            <ScoutPageHero
+                badge="Stampa & Stile"
+                title="Personalizzazione Verbale"
+                subtitle="Configura carattere tipografico, intestazione e piè di pagina dei verbali esportati"
+                color="wood"
+                crest="notebook_lily"
+                drape="stars"
+                actions={
+                    <div className="flex items-center gap-2">
+                        <Scout3DCtaButton
+                            color="slate"
+                            variant="surface"
+                            size="sm"
+                            icon={<ChevronLeft size={16} />}
+                            onClick={() => navigate('/verbali')}
+                        >
+                            Verbali
+                        </Scout3DCtaButton>
+                        <Scout3DCtaButton
+                            color="emerald"
+                            size="sm"
+                            drape="pine"
+                            disabled={saving}
+                            icon={<Save size={16} />}
+                            onClick={handleSave}
+                        >
+                            {saving ? 'Salvataggio...' : 'Salva'}
+                        </Scout3DCtaButton>
+                    </div>
+                }
+            />
 
             <div className="bg-white dark:bg-gray-800 p-8 rounded-3xl border border-gray-100 dark:border-gray-700 shadow-sm space-y-12">
                 {/* Font Selection */}

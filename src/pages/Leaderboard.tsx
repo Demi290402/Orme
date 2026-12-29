@@ -5,6 +5,7 @@ import { cn, getDefaultCover } from '@/lib/utils';
 import { User } from '@/types';
 import { getUser, getAllUsers } from '@/lib/data';
 import UserAvatar from '@/components/UserAvatar';
+import { ScoutPageHero } from '@/components/ui/ScoutTactile';
 
 export default function Leaderboard() {
     const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -31,15 +32,14 @@ export default function Leaderboard() {
 
     return (
         <div className="space-y-6 pb-20 relative">
-            <div className="bg-scout-brown dark:bg-amber-950/60 text-white p-6 rounded-2xl shadow-lg -mx-4 md:mx-0 rounded-t-none md:rounded-2xl flex items-center justify-between dark:border dark:border-amber-900/50">
-                <div>
-                    <h1 className="text-3xl font-bold mb-1 drop-shadow-sm">Classifica</h1>
-                    <p className="opacity-90 text-sm drop-shadow-sm">
-                        {currentUser?.groupName ? `Comunità Capi ${currentUser.groupName} • Capi Attivi` : 'Capi in servizio attivo'}
-                    </p>
-                </div>
-                <Trophy size={48} className="opacity-20" />
-            </div>
+            <ScoutPageHero
+                badge="Contributi & Meriti"
+                title="Classifica & Badge"
+                subtitle={currentUser?.groupName ? `Comunità Capi ${currentUser.groupName} · Capi in servizio attivo` : 'Capi in servizio attivo'}
+                color="purple"
+                crest="trophy_flame"
+                drape="stars"
+            />
 
             {/* Banner per capi in attesa di approvazione */}
             {currentUser?.membershipStatus === 'in_attesa' && (
@@ -67,7 +67,7 @@ export default function Leaderboard() {
                 </div>
             )}
 
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
+            <div className="orme-3d-panel bg-white dark:bg-gray-800 rounded-3xl border-2 border-purple-200/80 dark:border-gray-700 overflow-hidden">
                 {currentUsers.length === 0 ? (
                     <div className="p-8 text-center space-y-1.5 text-gray-400 dark:text-gray-500">
                         <p className="font-bold text-sm">Nessun capo attivo in classifica al momento.</p>

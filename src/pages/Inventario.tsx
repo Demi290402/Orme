@@ -13,6 +13,7 @@ import {
     auditInventarioAttrezzi, resizeAndCompressImage, uploadAttrezzoImage
 } from '@/lib/inventario';
 import { InventarioLuogo, InventarioAttrezzo, AttrezzoStatus } from '@/types';
+import { Scout3DChoiceButton, Scout3DCtaButton, ScoutPageHero } from '@/components/ui/ScoutTactile';
 import { cn } from '@/lib/utils';
 
 // =====================================================
@@ -472,124 +473,136 @@ export default function Inventario() {
                 </div>
             )}
 
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                        <Wrench className="text-scout-green" size={26} />
-                        Inventario & Attrezzi
-                    </h1>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-                        Tieni traccia delle tende di reparto, attrezzi pesanti e materiali di cancelleria
-                    </p>
-                </div>
-                
-                <div className="flex gap-2 w-full md:w-auto">
-                    <button
-                        onClick={() => loadData(true)}
-                        disabled={loading}
-                        className="px-3.5 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-all cursor-pointer"
-                        title="Ricarica inventario (forza aggiornamento)"
-                    >
-                        <RefreshCw size={16} className={cn(loading && "animate-spin text-scout-green")} />
-                    </button>
-                    {activeTab === 'luoghi' ? (
-                        <button
-                            onClick={() => {
-                                setEditingLuogo(null);
-                                setLuogoForm({ name: '', description: '', color: '#4CAF50', icon: 'MapPin' });
-                                setShowLuogoForm(true);
-                            }}
-                            className="w-full md:w-auto justify-center bg-scout-green text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 hover:bg-scout-green-dark transition-all active:scale-95 shadow-md cursor-pointer"
+            {/* Header 3D Illustrato Scout */}
+            <ScoutPageHero
+                badge="Magazzino Gruppo"
+                title="Inventario & Attrezzi"
+                subtitle="Tieni traccia delle tende di reparto, casse cucina, attrezzi da campo e luoghi di stoccaggio"
+                color="sky"
+                crest="tent"
+                drape="rope"
+                className="mb-6"
+                actions={
+                    <div className="flex gap-2 w-full md:w-auto">
+                        <Scout3DCtaButton
+                            color="slate"
+                            variant="surface"
+                            size="sm"
+                            disabled={loading}
+                            onClick={() => loadData(true)}
+                            title="Ricarica inventario (forza aggiornamento)"
+                            className="px-3.5"
                         >
-                            <Plus size={16} /> Nuovo Luogo
-                        </button>
-                    ) : (
-                        <button
-                            onClick={() => {
-                                setEditingAttrezzo(null);
-                                setAttrezzoForm({
-                                    name: '', category: 'Generico', description: '', tagsInput: '', tags: [],
-                                    status: 'disponibile', luogoId: luoghi[0]?.id || '', quantity: 1,
-                                    isDangerous: false, isConsumable: false, imageFile: null, imageUrl: ''
-                                });
-                                setShowAttrezzoForm(true);
-                            }}
-                            className="w-full md:w-auto justify-center bg-scout-green text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 hover:bg-scout-green-dark transition-all active:scale-95 shadow-md cursor-pointer"
-                        >
-                            <Plus size={16} /> Nuovo Attrezzo
-                        </button>
-                    )}
-                </div>
-            </div>
+                            <RefreshCw size={16} className={cn(loading && 'animate-spin text-scout-green')} />
+                        </Scout3DCtaButton>
+                        {activeTab === 'luoghi' ? (
+                            <Scout3DCtaButton
+                                color="emerald"
+                                size="md"
+                                drape="pine"
+                                chevronFlow={true}
+                                icon={<Plus size={16} />}
+                                onClick={() => {
+                                    setEditingLuogo(null);
+                                    setLuogoForm({ name: '', description: '', color: '#4CAF50', icon: 'MapPin' });
+                                    setShowLuogoForm(true);
+                                }}
+                                className="flex-1 md:flex-initial"
+                            >
+                                Nuovo Luogo
+                            </Scout3DCtaButton>
+                        ) : (
+                            <Scout3DCtaButton
+                                color="sky"
+                                size="md"
+                                drape="rope"
+                                chevronFlow={true}
+                                icon={<Plus size={16} />}
+                                onClick={() => {
+                                    setEditingAttrezzo(null);
+                                    setAttrezzoForm({
+                                        name: '', category: 'Generico', description: '', tagsInput: '', tags: [],
+                                        status: 'disponibile', luogoId: luoghi[0]?.id || '', quantity: 1,
+                                        isDangerous: false, isConsumable: false, imageFile: null, imageUrl: ''
+                                    });
+                                    setShowAttrezzoForm(true);
+                                }}
+                                className="flex-1 md:flex-initial"
+                            >
+                                Nuovo Attrezzo
+                            </Scout3DCtaButton>
+                        )}
+                    </div>
+                }
+            />
 
-            {/* Dashboard Stats */}
+            {/* Dashboard Stats 3D */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                <div className="bg-white dark:bg-gray-800 p-4 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm flex items-center gap-4">
+                <div className="orme-3d-panel bg-white dark:bg-gray-800 p-4 rounded-2xl border-2 border-emerald-200/80 dark:border-gray-700 flex items-center gap-4">
                     <div className="p-3 bg-scout-green/10 dark:bg-emerald-950/20 text-scout-green dark:text-emerald-400 rounded-xl">
                         <Box size={20} />
                     </div>
                     <div>
-                        <span className="text-xs text-gray-400 dark:text-gray-500 font-bold block uppercase tracking-wider">Pezzi Totali</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400 font-bold block uppercase tracking-wider">Pezzi Totali</span>
                         <span className="text-2xl font-black text-gray-900 dark:text-white">{stats.totalItems}</span>
                     </div>
                 </div>
 
-                <div className="bg-white dark:bg-gray-800 p-4 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm flex items-center gap-4">
+                <div className="orme-3d-panel bg-white dark:bg-gray-800 p-4 rounded-2xl border-2 border-sky-200/80 dark:border-gray-700 flex items-center gap-4">
                     <div className="p-3 bg-scout-blue/10 dark:bg-blue-950/20 text-scout-blue dark:text-blue-400 rounded-xl">
                         <Layers size={20} />
                     </div>
                     <div>
-                        <span className="text-xs text-gray-400 dark:text-gray-500 font-bold block uppercase tracking-wider">Articoli Unici</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400 font-bold block uppercase tracking-wider">Articoli Unici</span>
                         <span className="text-2xl font-black text-gray-900 dark:text-white">{stats.uniqueItems}</span>
                     </div>
                 </div>
 
-                <div className="bg-white dark:bg-gray-800 p-4 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm flex items-center gap-4">
+                <div className="orme-3d-panel bg-white dark:bg-gray-800 p-4 rounded-2xl border-2 border-red-200/80 dark:border-gray-700 flex items-center gap-4">
                     <div className="p-3 bg-red-100 dark:bg-red-950/20 text-red-600 dark:text-red-400 rounded-xl">
                         <AlertTriangle size={20} />
                     </div>
                     <div>
-                        <span className="text-xs text-gray-400 dark:text-gray-500 font-bold block uppercase tracking-wider">Pericolosi</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400 font-bold block uppercase tracking-wider">Pericolosi</span>
                         <span className="text-2xl font-black text-gray-900 dark:text-white">{stats.dangerousCount}</span>
                     </div>
                 </div>
 
-                <div className="bg-white dark:bg-gray-800 p-4 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm flex items-center gap-4">
+                <div className="orme-3d-panel bg-white dark:bg-gray-800 p-4 rounded-2xl border-2 border-amber-200/80 dark:border-gray-700 flex items-center gap-4">
                     <div className="p-3 bg-yellow-100 dark:bg-amber-950/20 text-yellow-600 dark:text-amber-400 rounded-xl">
                         <ClipboardCheck size={20} />
                     </div>
                     <div>
-                        <span className="text-xs text-gray-400 dark:text-gray-500 font-bold block uppercase tracking-wider">Danneggiati</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400 font-bold block uppercase tracking-wider">Danneggiati</span>
                         <span className="text-2xl font-black text-gray-900 dark:text-white">{stats.damagedCount}</span>
                     </div>
                 </div>
             </div>
 
-            {/* View Switcher Tabs */}
-            <div className="flex bg-gray-100 dark:bg-gray-900 p-1.5 rounded-2xl mb-6 w-full max-w-xs shadow-inner">
-                <button
+            {/* View Switcher Tabs 3D */}
+            <div className="grid grid-cols-2 gap-3 mb-6 w-full max-w-md pt-2">
+                <Scout3DChoiceButton
+                    active={activeTab === 'attrezzi'}
+                    color="sky"
+                    crest="backpack_rope"
+                    drape="rope"
+                    size="lg"
+                    icon={<Wrench size={16} />}
+                    title="Attrezzi"
+                    subtitle="Materiali & tende"
                     onClick={() => setActiveTab('attrezzi')}
-                    className={cn(
-                        "flex-1 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all",
-                        activeTab === 'attrezzi' 
-                            ? "bg-white dark:bg-gray-800 text-scout-green shadow-md border border-gray-200/50 dark:border-gray-700/50" 
-                            : "text-gray-500 dark:text-gray-450 hover:text-gray-700 dark:hover:text-gray-300"
-                    )}
-                >
-                    <Wrench size={16} /> Attrezzi
-                </button>
-                <button
+                />
+                <Scout3DChoiceButton
+                    active={activeTab === 'luoghi'}
+                    color="emerald"
+                    crest="tent"
+                    drape="pine"
+                    size="lg"
+                    icon={<MapPin size={16} />}
+                    title="Luoghi"
+                    subtitle="Sedi & magazzini"
                     onClick={() => setActiveTab('luoghi')}
-                    className={cn(
-                        "flex-1 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all",
-                        activeTab === 'luoghi' 
-                            ? "bg-white dark:bg-gray-800 text-scout-green shadow-md border border-gray-200/50 dark:border-gray-700/50" 
-                            : "text-gray-500 dark:text-gray-450 hover:text-gray-700 dark:hover:text-gray-300"
-                    )}
-                >
-                    <MapPin size={16} /> Luoghi
-                </button>
+                />
             </div>
 
             {loading ? (

@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { UserPlus, ChevronDown, Plus, Check, AlertCircle, Camera } from 'lucide-react';
 import { registerUser, getGruppiScout, GruppoScout } from '@/lib/data';
 import { compressAvatar } from '@/lib/imageCompression';
+import { Scout3DCtaButton, ScoutCornerDrapeSvg, ScoutCrestSvg } from '@/components/ui/ScoutTactile';
 import { cn } from '@/lib/utils';
 
 // =====================================================
@@ -366,15 +367,26 @@ export default function Register() {
 
     return (
         <div className="flex flex-col items-center justify-center min-h-screen bg-scout-beige-light dark:bg-gray-900 p-4 pt-12">
-            <div className="bg-white dark:bg-gray-800 p-8 rounded-2xl shadow-xl w-full max-w-md border border-gray-100 dark:border-gray-700 mb-12">
+            <div className="orme-3d-panel relative overflow-visible bg-white dark:bg-gray-800 p-8 rounded-3xl w-full max-w-md border-2 border-emerald-300/90 dark:border-emerald-800 mb-12">
+                <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0 overflow-hidden rounded-tr-3xl">
+                    <ScoutCornerDrapeSvg type="footprints" color="amber" active={false} className="w-24 h-16" />
+                </span>
+                <span className="pointer-events-none absolute -top-4 left-6 z-10">
+                    <ScoutCrestSvg type="wolf_ears" active={true} className="w-11 h-7" />
+                </span>
+
                 <div className="flex justify-center mb-6">
-                    <div className="bg-scout-brown p-4 rounded-full shadow-lg">
-                        <UserPlus size={40} className="text-white" />
+                    <div className="bg-scout-brown p-4 rounded-2xl border-2 border-[#3B1602] shadow-[0_4px_0_#3B1602]">
+                        <UserPlus size={36} className="text-white" />
                     </div>
                 </div>
 
-                <h1 className="text-2xl font-bold text-center text-scout-green mb-2">Unisciti al Branco</h1>
-                <p className="text-center text-gray-500 dark:text-gray-400 mb-6">Crea il tuo profilo scout.</p>
+                <h1 className="text-2xl font-black text-center text-scout-green dark:text-emerald-400 mb-1.5">
+                    Unisciti al Cammino
+                </h1>
+                <p className="text-center text-sm font-medium text-gray-600 dark:text-gray-300 mb-6">
+                    Crea il tuo profilo scout per entrare nella tua Comunità Capi.
+                </p>
 
                 {submitError && (
                     <div className="bg-red-50 text-red-600 p-3 rounded-lg mb-4 text-center text-sm font-bold border border-red-100 flex items-center gap-2">
@@ -641,13 +653,17 @@ export default function Register() {
                         placeholder="••••••••"
                     />
 
-                    <button
+                    <Scout3DCtaButton
                         type="submit"
+                        color="emerald"
+                        size="lg"
+                        drape="pine"
+                        chevronFlow={true}
                         disabled={submitting}
-                        className="w-full bg-scout-green text-white font-bold py-3 rounded-xl shadow-md hover:bg-scout-green-dark transition-colors mt-4 disabled:opacity-60"
+                        className="w-full mt-4"
                     >
                         {submitting ? 'Registrazione in corso...' : 'Registrati'}
-                    </button>
+                    </Scout3DCtaButton>
                 </form>
 
                 <p className="text-center mt-6 text-sm text-gray-500 dark:text-gray-400">

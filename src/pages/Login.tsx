@@ -3,18 +3,30 @@ import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { loginUser, LoginError } from '@/lib/data';
 import { sanitizeInternalRedirect } from '@/lib/sanitize';
 import Logo from '@/components/Logo';
+import { Scout3DCtaButton, ScoutCornerDrapeSvg, ScoutCrestSvg } from '@/components/ui/ScoutTactile';
+
+interface LoginLocationState {
+    email?: string;
+    expired?: boolean;
+    from?: {
+        pathname?: string;
+        search?: string;
+        hash?: string;
+    };
+}
 
 export default function Login() {
     const navigate = useNavigate();
     const location = useLocation();
+    const locState = location.state as LoginLocationState | null;
     const [email, setEmail] = useState(() => {
-        return (location.state as any)?.email || new URLSearchParams(location.search).get('email') || '';
+        return locState?.email || new URLSearchParams(location.search).get('email') || '';
     });
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const isExpiredSession =
-        (location.state as any)?.expired || new URLSearchParams(location.search).get('expired') === 'true';
+        Boolean(locState?.expired) || new URLSearchParams(location.search).get('expired') === 'true';
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -25,7 +37,7 @@ export default function Login() {
             const user = await loginUser(email, password);
 
             if (user) {
-                const stateFrom = (location.state as any)?.from;
+                const stateFrom = locState?.from;
                 const fullFrom = stateFrom
                     ? `${stateFrom.pathname || ''}${stateFrom.search || ''}${stateFrom.hash || ''}`
                     : '';
@@ -48,15 +60,24 @@ export default function Login() {
 
     return (
         <div className="flex flex-col items-center justify-center min-h-screen bg-scout-beige-light dark:bg-gray-900 p-4">
-            <div className="bg-white dark:bg-gray-800 p-8 rounded-2xl shadow-xl w-full max-w-md border border-gray-100 dark:border-gray-700">
+            <div className="orme-3d-panel relative overflow-visible bg-white dark:bg-gray-800 p-8 rounded-3xl w-full max-w-md border-2 border-emerald-300/90 dark:border-emerald-800">
+                <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0 overflow-hidden rounded-tr-3xl">
+                    <ScoutCornerDrapeSvg type="pine" color="emerald" active={false} className="w-24 h-16" />
+                </span>
+                <span className="pointer-events-none absolute -top-4 left-6 z-10">
+                    <ScoutCrestSvg type="lantern" active={true} className="w-11 h-7" />
+                </span>
+
                 <div className="flex justify-center mb-6">
                     <Logo className="h-24 w-auto" />
                 </div>
 
-                <h1 className="text-2xl font-bold text-center text-scout-brown dark:text-amber-400 mb-2">
+                <h1 className="text-2xl font-black text-center text-scout-brown dark:text-amber-400 mb-1.5">
                     Benvenuto in Orme
                 </h1>
-                <p className="text-center text-gray-500 dark:text-gray-400 mb-8">Accedi per lasciare il tuo segno.</p>
+                <p className="text-center text-sm font-medium text-gray-600 dark:text-gray-300 mb-7">
+                    Accedi per lasciare il tuo segno sul sentiero.
+                </p>
 
                 {isExpiredSession && !error && (
                     <div className="bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-200 p-3 rounded-lg mb-4 text-center text-xs font-semibold border border-amber-200 dark:border-amber-800">
@@ -97,13 +118,17 @@ export default function Login() {
                         />
                     </div>
 
-                    <button
+                    <Scout3DCtaButton
                         type="submit"
+                        color="emerald"
+                        size="lg"
+                        drape="pine"
+                        chevronFlow={true}
                         disabled={submitting}
-                        className="w-full bg-scout-green text-white font-bold py-3 rounded-xl shadow-md hover:bg-scout-green-dark transition-colors disabled:opacity-60 cursor-pointer"
+                        className="w-full"
                     >
                         {submitting ? 'Accesso in corso...' : 'Accedi'}
-                    </button>
+                    </Scout3DCtaButton>
                 </form>
 
                 <p className="text-center mt-6 text-sm text-gray-500 dark:text-gray-400">

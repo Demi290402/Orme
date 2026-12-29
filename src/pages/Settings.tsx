@@ -11,6 +11,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { getUser, deleteUserProfile, updateUser, isActiveGroupMember, isGroupAdmin } from '@/lib/data';
 import ShareAppModal from '@/components/ShareAppModal';
 import ReportProblemModal from '@/components/ReportProblemModal';
+import { Scout3DCtaButton } from '@/components/ui/ScoutTactile';
 import { cn } from '@/lib/utils';
 import { 
     User as UserType, 
@@ -858,15 +859,19 @@ export default function Settings() {
                                 ))}
                             </div>
 
-                            <button
+                            <Scout3DCtaButton
                                 type="button"
+                                color="sky"
+                                size="lg"
+                                drape="rope"
+                                chevronFlow={true}
                                 disabled={!Object.values(exportOptions).some(Boolean) || isDownloading}
+                                icon={<Download size={16} />}
                                 onClick={handleManualDownload}
-                                className="w-full bg-scout-blue hover:bg-blue-600 text-white font-black py-3 rounded-xl flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed text-xs sm:text-sm cursor-pointer"
+                                className="w-full"
                             >
-                                <Download size={16} />
                                 {isDownloading ? 'Generazione in corso...' : 'Scarica Dati Selezionati in Excel'}
-                            </button>
+                            </Scout3DCtaButton>
                         </div>
 
                         {/* Backup automatico — solo membri CoCa attiva */}
@@ -1171,8 +1176,8 @@ export default function Settings() {
                         )}
                     </div>
 
-                    {/* Navigation Item List */}
-                    <nav className="space-y-1 bg-white dark:bg-gray-800 rounded-2xl border border-gray-150 dark:border-gray-700/80 p-2 shadow-xs overflow-hidden">
+                    {/* Navigation Item List 3D */}
+                    <nav className="orme-3d-panel space-y-1 bg-white dark:bg-gray-800 rounded-2xl border-2 border-emerald-200/80 dark:border-gray-700 p-2 overflow-hidden">
                         {filteredCategories.length === 0 ? (
                             <div className="p-4 text-center text-xs text-gray-400">
                                 Nessuna impostazione trovata
