@@ -73,10 +73,10 @@ const MEAL_NAMES: Record<MealType, string> = {
 
 const SOURCE_LABELS: Record<string, string> = {
     cucina_noi: 'Cuciniamo noi',
-    sacco_nostro: 'Al sacco preparato da noi',
-    portato_casa: 'Portato da casa',
-    struttura: 'Fornito dal posto',
-    nessun_pasto: 'Non previsto',
+    sacco_nostro: 'Sacco Cambusa (comprato da noi)',
+    portato_casa: 'Portato da Casa (già pronto · 0 €)',
+    struttura: 'Offerto / Posto (sponsor o struttura · 0 €)',
+    nessun_pasto: 'Fuori Orario',
 };
 
 export function CambusaMenuView({

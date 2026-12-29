@@ -2253,10 +2253,15 @@ export function CambusaWizard() {
 
                             {/* Dispensa / Avanzi già in sede */}
                             <div className="space-y-2.5 border-t border-gray-100 dark:border-gray-700 pt-4">
-                                <div className="flex items-center justify-between">
-                                    <h3 className="text-sm font-extrabold text-gray-900 dark:text-white">
-                                        Lo abbiamo già (dispensa in sede)
-                                    </h3>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <h3 className="text-sm font-extrabold text-gray-900 dark:text-white">
+                                            Lo abbiamo già (dispensa in sede o offerte sponsor)
+                                        </h3>
+                                        <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                                            Avanzi o prodotti donati (es. pasta, taralli, biscotti offerti al gruppo): vengono scalati in automatico dalla spesa.
+                                        </p>
+                                    </div>
                                     <button
                                         type="button"
                                         onClick={() => {

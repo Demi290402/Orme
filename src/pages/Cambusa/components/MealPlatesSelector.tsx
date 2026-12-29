@@ -3,16 +3,12 @@ import {
     ArrowLeft,
     ArrowRight,
     Award,
-    Backpack,
-    Building2,
     CalendarDays,
     Check,
     ChevronDown,
     ChevronUp,
     Compass,
     Copy,
-    Flame,
-    Home,
     Plus,
     Trash2,
     X,
@@ -31,6 +27,7 @@ import {
     MealType,
     PlannedFieldActivity,
 } from '@/lib/cambusa/types';
+import { ScoutMealSourceButtons } from './ScoutMealSourceButtons';
 import { cn } from '@/lib/utils';
 
 interface MealPlatesSelectorProps {
@@ -95,19 +92,19 @@ const STATUS_PILL: Record<MealSource, { label: string; cls: string }> = {
         cls: 'bg-emerald-600 text-white border-emerald-700',
     },
     sacco_nostro: {
-        label: 'Al sacco (cambusa)',
+        label: 'Sacco Cambusa (spesa nostra)',
         cls: 'bg-sky-600 text-white border-sky-700',
     },
     portato_casa: {
-        label: 'Portato da casa',
+        label: 'Portato da Casa (0 €)',
         cls: 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700',
     },
     struttura: {
-        label: 'Fornito dal posto',
+        label: 'Offerto / Posto (0 €)',
         cls: 'bg-purple-100 text-purple-900 border-purple-300 dark:bg-purple-950/70 dark:text-purple-200 dark:border-purple-700',
     },
     nessun_pasto: {
-        label: 'Non previsto',
+        label: 'Fuori Orario',
         cls: 'bg-gray-100 text-gray-600 border-gray-300 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-600',
     },
 };
@@ -116,27 +113,27 @@ function getDayRoleMeta(idx: number, total: number): { label: string; hint: stri
     if (total <= 1) {
         return {
             label: 'Giornata unica',
-            hint: 'Scegli per ogni momento se cucinate voi, fate pranzo al sacco o lo portano da casa.',
+            hint: 'Distingui tra «Sacco Cambusa» (compriamo noi panini/viveri), «Portato da Casa» (già nello zainetto, 0 €) e «Offerto / Posto» (sponsor o struttura, 0 €).',
             badgeCls: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200',
         };
     }
     if (idx === 0) {
         return {
             label: '1° giorno · Arrivo',
-            hint: 'Controlla il pranzo di arrivo (spesso portato da casa nello zainetto) e la prima cena.',
+            hint: 'Controlla il pranzo di arrivo: scegli «Portato da Casa» se lo portano già nello zainetto (0 €), oppure «Sacco Cambusa» se lo compriamo noi.',
             badgeCls: 'bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200',
         };
     }
     if (idx === total - 1) {
         return {
             label: 'Ultimo giorno · Partenza',
-            hint: 'Controlla l’ultimo pranzo prima del rientro e lascia su «Non serve» i pasti dopo la chiusura.',
+            hint: 'Controlla l’ultimo pranzo prima del rientro e lascia su «Fuori Orario» i pasti dopo la chiusura.',
             badgeCls: 'bg-sky-100 text-sky-900 dark:bg-sky-950/70 dark:text-sky-200',
         };
     }
     return {
         label: 'Giorno centrale',
-        hint: 'Giornata piena di campo: imposta pasti caldi oppure pranzo al sacco se c’è un’uscita o hike.',
+        hint: 'Imposta «Cuciniamo noi», «Sacco Cambusa» per uscite/hike, oppure «Offerto / Posto» per cibi donati da sponsor o struttura.',
         badgeCls: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200',
     };
 }
@@ -600,90 +597,12 @@ export function MealPlatesSelector({
                                 </button>
                             </div>
 
-                            {/* Scelte dirette a 1 tocco (Gestalt: 2 scelte Cambusa sopra + 3 scelte Fuori Spesa sotto, o 5 colonne su desktop!) */}
-                            <div className="space-y-1.5">
-                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                                    {/* Scelta 1: Cuciniamo noi */}
-                                    <button
-                                        type="button"
-                                        onClick={() => onChangeSource(slot.id, 'cucina_noi')}
-                                        aria-pressed={slot.source === 'cucina_noi'}
-                                        className={cn(
-                                            'min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer sm:col-span-1',
-                                            slot.source === 'cucina_noi'
-                                                ? 'bg-scout-green text-white border-scout-green shadow-xs'
-                                                : 'bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 border-gray-200 dark:border-gray-700 hover:border-scout-green'
-                                        )}
-                                    >
-                                        <Flame size={14} className="shrink-0" aria-hidden="true" />
-                                        <span>Cuciniamo</span>
-                                    </button>
-
-                                    {/* Scelta 2: Al sacco preparato da noi */}
-                                    <button
-                                        type="button"
-                                        onClick={() => onChangeSource(slot.id, 'sacco_nostro')}
-                                        aria-pressed={slot.source === 'sacco_nostro'}
-                                        className={cn(
-                                            'min-h-[44px] px-3 py-2 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer sm:col-span-1',
-                                            slot.source === 'sacco_nostro'
-                                                ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
-                                                : 'bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 border-gray-200 dark:border-gray-700 hover:border-sky-500'
-                                        )}
-                                    >
-                                        <Backpack size={14} className="shrink-0" aria-hidden="true" />
-                                        <span>Al sacco</span>
-                                    </button>
-
-                                    {/* Scelte 3-5: Fuori dalla lista spesa (3 colonne affiancate su mobile, allineate su desktop) */}
-                                    <div className="col-span-2 sm:col-span-3 grid grid-cols-3 gap-1.5">
-                                        <button
-                                            type="button"
-                                            onClick={() => onChangeSource(slot.id, 'portato_casa')}
-                                            aria-pressed={slot.source === 'portato_casa'}
-                                            className={cn(
-                                                'min-h-[42px] px-2 py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer',
-                                                slot.source === 'portato_casa'
-                                                    ? 'bg-amber-500 text-gray-950 border-amber-600 font-extrabold shadow-2xs'
-                                                    : 'bg-white/80 dark:bg-gray-900/70 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-amber-400'
-                                            )}
-                                        >
-                                            <Home size={13} className="shrink-0" aria-hidden="true" />
-                                            <span>Da casa</span>
-                                        </button>
-
-                                        <button
-                                            type="button"
-                                            onClick={() => onChangeSource(slot.id, 'struttura')}
-                                            aria-pressed={slot.source === 'struttura'}
-                                            className={cn(
-                                                'min-h-[42px] px-2 py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer',
-                                                slot.source === 'struttura'
-                                                    ? 'bg-purple-600 text-white border-purple-700 font-extrabold shadow-2xs'
-                                                    : 'bg-white/80 dark:bg-gray-900/70 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-purple-400'
-                                            )}
-                                        >
-                                            <Building2 size={13} className="shrink-0" aria-hidden="true" />
-                                            <span>Dal posto</span>
-                                        </button>
-
-                                        <button
-                                            type="button"
-                                            onClick={() => onChangeSource(slot.id, 'nessun_pasto')}
-                                            aria-pressed={slot.source === 'nessun_pasto'}
-                                            className={cn(
-                                                'min-h-[42px] px-2 py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer',
-                                                slot.source === 'nessun_pasto'
-                                                    ? 'bg-gray-700 text-white border-gray-800 dark:bg-gray-600 dark:border-gray-500 font-extrabold'
-                                                    : 'bg-white/80 dark:bg-gray-900/70 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-400'
-                                            )}
-                                        >
-                                            <X size={13} className="shrink-0" aria-hidden="true" />
-                                            <span>Non serve</span>
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
+                            {/* Pulsanti 3D illustrati a tema Scout / Lupetti / Orme */}
+                            <ScoutMealSourceButtons
+                                activeSource={slot.source}
+                                mealLabel={mealLabels[slot.meal]}
+                                onSelect={(nextSource) => onChangeSource(slot.id, nextSource)}
+                            />
 
                             {/* Opzioni avanzate contestuali (Specialità Cuoco o quota parziale esterni) */}
                             {isExpanded && (
